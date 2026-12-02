@@ -10,13 +10,13 @@
 
 ## 2. 修改范围
 
-- `src-tauri/src/recommendations.rs`：验证登录、读取 `RecommendFeed/get_recommend_feed` 中 `subtype:510` 的当天动态歌单，再经现有 `CgiGetDiss` 读取完整歌曲；猜你喜欢使用 `MbTrackRadioSvr/get_radio_track`。
-- `src-tauri/src/lib.rs`、`models.rs`：增加主窗口命令、每日推荐返回类型，以及现有 SQLite 缓存中的账户专属日推记录。
+- `crates/listener-core/src/recommendations.rs`：验证登录、读取 `RecommendFeed/get_recommend_feed` 中 `subtype:510` 的当天动态歌单，再经现有 `CgiGetDiss` 读取完整歌曲；猜你喜欢使用 `MbTrackRadioSvr/get_radio_track`。
+- `src-tauri/src/commands.rs`、`crates/listener-core/src/lib.rs` 和 `crates/listener-core/src/models.rs`：增加主窗口命令、每日推荐返回类型，以及现有 SQLite 缓存中的账户专属日推记录。
 - `src/lib/api.ts`、`src/types.ts`：增加两个原生命令的类型和调用，接入已有的登录过期续期流程。
 - `src/stores/discovery.ts`：分开保存公共发现与私人推荐，隔离加载状态、错误和请求序号。
-- `src/components/HomeView.vue`、`src/redesign.css`：推荐页使用每日30首、最近播放和猜你喜欢；换一批只刷新猜你喜欢。公共分类歌单继续位于发现页。跨北京时间午夜检查日推，窗口重新可见时也检查。
+- `src/components/HomeView.vue`、`src/styles/home.css`：推荐页使用每日30首、最近播放和猜你喜欢；换一批只刷新猜你喜欢。公共分类歌单继续位于发现页。跨北京时间午夜检查日推，窗口重新可见时也检查。
 - `src/demo/main.ts`：为独立 HTML 演示补齐新增接口的演示数据；正式构建继续使用真实原生命令。
-- `src-tauri/examples/recommendation_probe.rs`、`tests/discovery.test.ts`、`tests/recommendation-view.test.ts`：真实接口检查和针对性测试。
+- `crates/listener-core/examples/recommendation_probe.rs`、`tests/discovery.test.ts`、`tests/recommendation-view.test.ts`：真实接口检查和针对性测试。
 
 ## 3. 失败处理
 

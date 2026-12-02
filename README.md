@@ -84,11 +84,11 @@ npm run release:manifest
 
 DMG 由 `hdiutil` 创建和验证，避免构建期间调用 Finder。当前应用为本地 ad-hoc 签名，尚未做 Apple Developer ID 公证；更新包签名与 Apple 公证是两件不同的事。
 
-自动检查模板见 [docs/ci/check.yml](docs/ci/check.yml)。当前 GitHub OAuth 授权不含 `workflow` 权限，因此原有 Actions 文件保留；将模板启用为工作流需要具备相应权限的 GitHub 授权。
+本地验证命令也收录在 [GitHub Actions 检查模板](docs/ci/check.yml) 中。要启用自动检查，将模板复制到 `.github/workflows/check.yml`。通过 HTTPS 使用 GitHub OAuth 推送工作流变更时，授权须包含 `workflow` 权限。
 
 ## 原生 iPhone 项目
 
-[ListenerNative.xcodeproj](ios/ListenerNative.xcodeproj) 是独立的 SwiftUI 项目，使用系统 Liquid Glass 标签栏、迷你播放器和 AVPlayer。Xcode 的 **Build Rust Core** 阶段从 `src-tauri` 构建静态库，复用 QQ 音乐接口、系统钥匙串和 SQLite 资料库。QQ 自己提供的授权及安全验证页面仍由系统浏览组件显示。
+[ListenerNative.xcodeproj](ios/ListenerNative.xcodeproj) 是独立的 SwiftUI 项目，使用系统 Liquid Glass 标签栏、迷你播放器和 AVPlayer。Xcode 的 **Build Rust Core** 阶段构建 `crates/listener-ios-ffi` 静态库并链接 `listener-core`，复用 QQ 音乐接口、系统钥匙串和 SQLite 资料库。QQ 自己提供的授权及安全验证页面仍由系统浏览组件显示。
 
 ```sh
 rustup target add aarch64-apple-ios
@@ -118,14 +118,14 @@ npm run ios:build
 
 ## 结构与验证
 
-`src` 包含 Vue 界面、Pinia 状态、歌词 Worker 和独立演示。`ios` 包含原生 SwiftUI 项目。`src-tauri/src` 包含两端共享的 QQ 音乐接入、登录、SQLite 和下载，以及 macOS 的桌面能力和更新。歌词读取实时音频时钟，迷你窗口和桌面歌词共用主窗口的音频状态。
+`src` 包含 Vue 界面、Pinia 状态、歌词 Worker 和独立演示。`ios` 包含原生 SwiftUI 项目。`crates/listener-core` 包含两端共享的 QQ 音乐接入、登录、SQLite、下载、缓存和歌词处理。`crates/listener-ios-ffi` 为 SwiftUI 提供 C 接口。`src-tauri` 负责桌面命令、窗口和更新。歌词读取实时音频时钟，迷你窗口和桌面歌词共用主窗口的音频状态。
 
 ```sh
 npm test
 npm run build
 npm run build:demo
-cargo test --manifest-path src-tauri/Cargo.toml --lib
-cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo test --workspace --lib
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 QQ 接口错误、会话失效和权益不足会明确显示，不以演示数据代替。会员/地区、登录到期续期与云端写入的所有组合仍需对应账户验收。较旧 macOS 的音频、材质和全局快捷键需要对应设备验证。下载不提供断点续传。
