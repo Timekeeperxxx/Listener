@@ -46,7 +46,8 @@
       "assetProtocol": {
         "enable": true,
         "scope": [
-          "$APPDATA/downloads/**"
+          "$APPDATA/downloads/**",
+          "$APPCACHE/audio/**"
         ]
       }
     }

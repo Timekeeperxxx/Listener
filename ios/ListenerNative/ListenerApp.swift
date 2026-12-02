@@ -16,6 +16,11 @@ final class ListenerModel {
     var settings: NativeSettings?
     var downloadTasks: [Track] = []
     var downloadsRevision = 0
+    private(set) var cacheStatus: CacheStatus?
+    private(set) var cacheError: String?
+    private(set) var updatingCache = false
+    @ObservationIgnored private var cacheRevision = 0
+    @ObservationIgnored private var cacheRefreshPending = false
     var error: String?
     var showingSettings = false
     var showingPlayer = false
@@ -49,6 +54,11 @@ final class ListenerModel {
         home.cancel()
         home = HomeFeed()
         downloadTasks = []
+        cacheRevision += 1
+        cacheStatus = nil
+        cacheError = nil
+        updatingCache = false
+        cacheRefreshPending = false
         sessionError = nil
         profile = newProfile
         await player.connect(newProfile?.uin)
@@ -160,7 +170,10 @@ final class ListenerModel {
         defer { if profile?.uin == owner { downloadTasks.removeAll { $0.mid == track.mid } } }
         do {
             let _: Download = try await Core.call("download", ["track": track])
-            if profile?.uin == owner { downloadsRevision += 1 }
+            if profile?.uin == owner {
+                downloadsRevision += 1
+                await refreshCacheStatus()
+            }
         } catch let failure as CoreError where failure.code == "DOWNLOAD_CANCELLED" {
             // The user canceled this request.
         } catch { if profile?.uin == owner { self.error = error.localizedDescription } }
@@ -175,8 +188,59 @@ final class ListenerModel {
         guard let owner = profile?.uin else { return }
         do {
             try await Core.perform("removeDownload", ["mid": track.mid])
-            if profile?.uin == owner { downloadsRevision += 1 }
+            if profile?.uin == owner {
+                downloadsRevision += 1
+                await refreshCacheStatus()
+            }
         } catch { if profile?.uin == owner { self.error = error.localizedDescription } }
+    }
+
+    func refreshCacheStatus() async {
+        if updatingCache {
+            cacheRefreshPending = true
+            return
+        }
+        await updateCache("cacheStatus")
+    }
+
+    func clearCache() async {
+        await mutateCache("clearCache")
+    }
+
+    func setCacheLimit(_ mb: Int) async {
+        await mutateCache("setCacheLimit", ["mb": mb])
+    }
+
+    private func mutateCache(_ command: String, _ arguments: [String: any Encodable] = [:]) async {
+        guard !updatingCache else { return }
+        let account = accountRevision
+        updatingCache = true
+        let succeeded = await updateCache(command, arguments)
+        guard account == accountRevision else { return }
+        updatingCache = false
+        if cacheRefreshPending {
+            cacheRefreshPending = false
+            if succeeded { await refreshCacheStatus() }
+        }
+    }
+
+    @discardableResult
+    private func updateCache(_ command: String, _ arguments: [String: any Encodable] = [:]) async -> Bool {
+        guard let owner = profile?.uin else { return false }
+        cacheRevision += 1
+        let revision = cacheRevision
+        var arguments = arguments
+        arguments["owner"] = owner
+        do {
+            let status: CacheStatus = try await Core.call(command, arguments)
+            guard revision == cacheRevision else { return false }
+            cacheStatus = status
+            cacheError = nil
+            return true
+        } catch {
+            if revision == cacheRevision { cacheError = error.localizedDescription }
+            return false
+        }
     }
 }
 
@@ -247,6 +311,9 @@ private struct ListenerTabs: View {
         .tabBarMinimizeBehavior(.onScrollDown)
         .sheet(isPresented: $model.showingPlayer) { NowPlaying() }
         .sheet(isPresented: $model.showingSettings) { SettingsPage() }
+        .task(id: CacheRefresh(sessionLoading: model.checkingSession, playerRevision: player.cacheRevision)) {
+            if !model.checkingSession { await model.refreshCacheStatus() }
+        }
         .task(id: model.checkingSession) {
             if !model.checkingSession { await model.loadLikes() }
         }
@@ -270,6 +337,11 @@ private struct ListenerTabs: View {
             }
         }
     }
+}
+
+private struct CacheRefresh: Equatable {
+    let sessionLoading: Bool
+    let playerRevision: Int
 }
 
 struct AccountToolbar: ToolbarContent {

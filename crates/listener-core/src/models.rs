@@ -98,7 +98,11 @@ pub struct Playlist {
     pub dir_id: Option<u64>,
     #[serde(default)]
     pub creator: Option<String>,
-    #[serde(default, rename = "activityTime", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "activityTime",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub activity_time: Option<u64>,
 }
 
@@ -208,9 +212,13 @@ pub struct Settings {
     #[serde(default = "enabled")]
     pub preload_next: bool,
     #[serde(default)]
+    pub autoplay_radio: bool,
+    #[serde(default)]
     pub smart_mix: bool,
     #[serde(default = "enabled")]
     pub close_to_tray: bool,
+    #[serde(default)]
+    pub menubar_lyrics: bool,
     #[serde(default)]
     pub shortcuts: ShortcutSettings,
     #[serde(default = "cache_limit")]
@@ -266,14 +274,24 @@ impl Default for ShortcutSettings {
 pub struct SavedCatalog {
     pub artists: Vec<ArtistRef>,
     pub albums: Vec<CatalogAlbum>,
-    #[serde(default, rename = "artistSavedAt", skip_serializing_if = "HashMap::is_empty")]
+    #[serde(
+        default,
+        rename = "artistSavedAt",
+        skip_serializing_if = "HashMap::is_empty"
+    )]
     pub artist_saved_at: HashMap<String, u64>,
-    #[serde(default, rename = "albumSavedAt", skip_serializing_if = "HashMap::is_empty")]
+    #[serde(
+        default,
+        rename = "albumSavedAt",
+        skip_serializing_if = "HashMap::is_empty"
+    )]
     pub album_saved_at: HashMap<String, u64>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StorageUsage {
+    pub audio_bytes: u64,
+    pub audio_count: u64,
     pub cache_bytes: u64,
     pub cache_count: u64,
     pub download_bytes: u64,
@@ -301,10 +319,35 @@ impl Default for Settings {
             audio_quality: AudioQuality::Auto,
             lyrics: LyricSettings::default(),
             preload_next: true,
+            autoplay_radio: false,
             smart_mix: false,
             close_to_tray: true,
+            menubar_lyrics: false,
             shortcuts: ShortcutSettings::default(),
             cache_limit_mb: cache_limit(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::db::Database;
+    use std::path::Path;
+
+    #[test]
+    fn older_sqlite_settings_default_to_icon_only() {
+        let db = Database::open(Path::new(":memory:")).unwrap();
+        db.connection().unwrap().execute(
+            "INSERT INTO settings(id, payload) VALUES(1, ?1)",
+            [r#"{"volume":0.4,"animatedBackground":false,"lyricOffset":120,"closeToTray":false}"#],
+        ).unwrap();
+        let mut settings = db.settings().unwrap();
+        assert!(!settings.menubar_lyrics);
+        assert!(!settings.autoplay_radio);
+        assert!(!settings.close_to_tray);
+        assert_eq!(settings.lyric_offset, 120);
+        settings.menubar_lyrics = true;
+        db.save_settings(&settings).unwrap();
+        assert!(db.settings().unwrap().menubar_lyrics);
     }
 }

@@ -53,9 +53,15 @@ enum Core {
         let support = try FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
         )
-        // Keep the path used by the existing Listener iOS bundle.
-        let path = support.appendingPathComponent("com.listener.music", isDirectory: true).path
-        Data(path.utf8).withUnsafeBytes { bytes in
+        let caches = try FileManager.default.url(
+            for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+        )
+        // Keep using the existing location for the database and manual downloads.
+        let paths = [
+            "support": support.appendingPathComponent("com.listener.music", isDirectory: true).path,
+            "caches": caches.appendingPathComponent("com.listener.music", isDirectory: true).path,
+        ]
+        try JSONEncoder().encode(paths).withUnsafeBytes { bytes in
             initializeCore(bytes.baseAddress!, bytes.count)
         }
     }
@@ -200,6 +206,21 @@ struct Saved: Decodable {
     let artistSavedAt, albumSavedAt: [String: UInt64]?
 }
 struct Download: Decodable { let track: Track }
+
+struct CacheStatus: Decodable {
+    let audioBytes: Int64
+    let lyricBytes: Int64
+    let downloadBytes: Int64
+    let cachedMids: Set<String>
+    let downloadedMids: Set<String>
+    let limitMb: Int
+
+    func badge(for mid: String) -> (text: String, icon: String)? {
+        if downloadedMids.contains(mid) { return ("已下载", "arrow.down.circle.fill") }
+        if cachedMids.contains(mid) { return ("已缓存", "internaldrive") }
+        return nil
+    }
+}
 struct Source: Decodable { let url, quality: String; let local: Bool }
 struct QqMixPlan: Decodable { let out, input, duration: Double }
 struct QuickLogin: Decodable { let url: String; let generation: UInt64 }
@@ -217,24 +238,28 @@ struct Lyrics: Decodable {
     let warnings: [String]
     let offset: Int64?
     let wordTimed: Bool?
-    let interludes: [LyricInterlude]
+    let interludes: [Int: LyricInterlude]
     let sustainedWords: [Set<Int>]
+    private let foregroundLines: [Int]
 
     private enum CodingKeys: String, CodingKey { case lines, warnings, offset, wordTimed }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        lines = try values.decode([LyricLine].self, forKey: .lines)
+        let lines = try values.decode([LyricLine].self, forKey: .lines)
+        self.lines = lines
         warnings = try values.decode([String].self, forKey: .warnings)
         offset = try values.decodeIfPresent(Int64.self, forKey: .offset)
         wordTimed = try values.decodeIfPresent(Bool.self, forKey: .wordTimed)
+        foregroundLines = lines.indices.filter { !lines[$0].isBg }
+            .sorted { lines[$0].startTime < lines[$1].startTime }
 
-        var gaps: [LyricInterlude] = []
+        var gaps: [Int: LyricInterlude] = [:]
         var sungThrough: UInt64 = 0
         for (index, line) in lines.enumerated() {
             // Keep the same seven-second threshold as the desktop lyric renderer.
             if !line.isBg && line.startTime >= sungThrough && line.startTime - sungThrough >= 7000 {
-                gaps.append(LyricInterlude(nextLine: index, start: sungThrough, end: line.startTime))
+                gaps[index] = LyricInterlude(start: sungThrough, end: line.startTime)
             }
             sungThrough = max(sungThrough, max(line.startTime, line.endTime))
         }
@@ -244,8 +269,42 @@ struct Lyrics: Decodable {
     }
 
     func activeIndex(position: Double, userOffset: Int64) -> Int? {
-        let time = (position * 1000 + Double(userOffset + (offset ?? 0))).rounded()
-        return lines.indices.last { !lines[$0].isBg && Double(lines[$0].startTime) <= time }
+        activeIndex(at: position * 1000 + Double(userOffset + (offset ?? 0)))
+    }
+
+    func activeIndex(at time: Double) -> Int? {
+        let next = nextForegroundLine(at: time)
+        return next > 0 ? foregroundLines[next - 1] : nil
+    }
+
+    func presentation(at time: Double, anticipatesScroll: Bool) -> LyricPresentation {
+        let next = nextForegroundLine(at: time)
+        let active = next > 0 ? foregroundLines[next - 1] : nil
+        let current = active.map(LyricAnchor.line)
+        guard next < foregroundLines.count else {
+            return LyricPresentation(active: active, focus: current, scrollTarget: current)
+        }
+        let upcoming = foregroundLines[next]
+        let gap = interludes[upcoming]
+        let inInterlude = gap.map { Double($0.start) <= time } ?? false
+        let focus: LyricAnchor? = inInterlude ? .interlude(upcoming) : current
+        let start = Double(lines[upcoming].startTime)
+        let previous = active.map { Double(lines[$0].startTime) } ?? 0
+        // Short phrases get a proportionally shorter lead so the scroll never skips one.
+        let lead = min(240, (start - previous) / 3)
+        let scrollTarget: LyricAnchor? = anticipatesScroll && start - time <= lead ? .line(upcoming) : focus
+        return LyricPresentation(active: active, focus: focus, scrollTarget: scrollTarget)
+    }
+
+    private func nextForegroundLine(at time: Double) -> Int {
+        var low = 0
+        var high = foregroundLines.count
+        while low < high {
+            let middle = (low + high) / 2
+            if Double(lines[foregroundLines[middle]].startTime) <= time { low = middle + 1 }
+            else { high = middle }
+        }
+        return low
     }
 
     private static func longNotes(in line: LyricLine) -> Set<Int> {
@@ -283,8 +342,18 @@ struct Lyrics: Decodable {
     }
 }
 
+enum LyricAnchor: Hashable {
+    case line(Int)
+    case interlude(Int)
+}
+
+struct LyricPresentation: Equatable {
+    var active: Int?
+    var focus: LyricAnchor?
+    var scrollTarget: LyricAnchor?
+}
+
 struct LyricInterlude {
-    let nextLine: Int
     let start, end: UInt64
 }
 

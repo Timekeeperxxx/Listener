@@ -1,5 +1,5 @@
 //! Read-only live recommendation check. Never prints credentials or playback URLs.
-use listener_lib::{auth, models::AudioQuality, qq::QqMusic};
+use listener_core::{auth, models::AudioQuality, qq::QqMusic};
 use serde_json::json;
 
 #[tokio::main(flavor = "current_thread")]

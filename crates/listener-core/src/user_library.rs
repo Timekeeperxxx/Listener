@@ -132,16 +132,11 @@ impl Database {
         tx.commit()?;
         Ok(())
     }
-    pub fn storage_usage(&self, owner: &str, database_bytes: u64) -> Result<StorageUsage> {
-        let (cache_bytes,cache_count)=self.connection()?.query_row("SELECT COALESCE(SUM(LENGTH(CAST(payload AS BLOB))),0),COUNT(*) FROM cache WHERE owner=?1 AND key LIKE 'lyrics:%'",[owner],|r|Ok((r.get(0)?,r.get(1)?)))?;
-        let downloads = self.downloads(owner)?;
-        Ok(StorageUsage {
-            cache_bytes,
-            cache_count,
-            download_bytes: downloads.iter().map(|d| d.bytes).sum(),
-            download_count: downloads.len() as u64,
-            database_bytes,
-        })
+    pub(crate) fn lyric_cache_usage(&self, owner: &str) -> Result<(u64, u64)> {
+        Ok(self.connection()?.query_row(
+            "SELECT COALESCE(SUM(LENGTH(CAST(payload AS BLOB))),0),COUNT(*) FROM cache WHERE owner=?1 AND key LIKE 'lyrics:%'",
+            [owner], |row| Ok((row.get(0)?, row.get(1)?)),
+        )?)
     }
     pub fn clear_lyric_cache(&self, owner: &str) -> Result<()> {
         let db = self.connection()?;

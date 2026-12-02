@@ -52,12 +52,6 @@ impl From<serde_json::Error> for AppError {
         Self::new("INVALID_DATA", "数据格式无法解析。")
     }
 }
-impl From<tauri::Error> for AppError {
-    fn from(error: tauri::Error) -> Self {
-        Self::new("WINDOW_ERROR", format!("窗口操作失败：{error}"))
-    }
-}
-
 impl From<std::io::Error> for AppError {
     fn from(error: std::io::Error) -> Self {
         Self::new("FILE_ERROR", format!("本地文件读写失败：{error}"))

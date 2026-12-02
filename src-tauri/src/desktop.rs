@@ -2,6 +2,7 @@ use crate::{
     error::{AppError, Result},
     main_window,
     models::ShortcutSettings,
+    window_error,
 };
 use std::{
     collections::HashSet,
@@ -12,7 +13,7 @@ use std::{
 };
 use tauri::{
     menu::{Menu, MenuItem},
-    tray::TrayIconBuilder,
+    tray::{TrayIcon, TrayIconBuilder},
     AppHandle, Emitter, Manager, State, WebviewWindow,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
@@ -23,7 +24,9 @@ pub struct DesktopState {
     pub shortcut_error: Mutex<String>,
     pub quitting: AtomicBool,
     play_item: MenuItem<tauri::Wry>,
+    tray: TrayIcon,
     last_track: Mutex<(String, bool)>,
+    menubar_title: Mutex<MenubarTitle>,
 }
 fn desktop_error(message: impl ToString) -> AppError {
     AppError::new("DESKTOP_ERROR", message.to_string())
@@ -32,16 +35,17 @@ pub fn show_main(app: &AppHandle) -> Result<()> {
     let main = app
         .get_webview_window("main")
         .ok_or_else(|| AppError::new("WINDOW_MISSING", "主窗口已关闭。"))?;
-    main.unminimize()?;
-    main.show()?;
-    main.set_focus()?;
+    main.unminimize().map_err(window_error)?;
+    main.show().map_err(window_error)?;
+    main.set_focus().map_err(window_error)?;
     Ok(())
 }
 fn emit_action(app: &AppHandle, action: &str) -> Result<()> {
     if action == "main" {
         show_main(app)
     } else {
-        app.emit_to("main", "desktop-action", action)?;
+        app.emit_to("main", "desktop-action", action)
+            .map_err(window_error)?;
         Ok(())
     }
 }
@@ -154,13 +158,20 @@ pub fn setup(app: &AppHandle, settings: &ShortcutSettings) -> Result<()> {
             .build(),
     )
     .map_err(desktop_error)?;
-    let main = MenuItem::with_id(app, "main", "打开 Listener", true, None::<&str>)?;
-    let play = MenuItem::with_id(app, "toggle", "播放 / 暂停", false, None::<&str>)?;
-    let next = MenuItem::with_id(app, "next", "下一首", true, None::<&str>)?;
-    let previous = MenuItem::with_id(app, "previous", "上一首", true, None::<&str>)?;
-    let lyrics = MenuItem::with_id(app, "lyrics", "歌词页面", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "退出 Listener", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&main, &play, &next, &previous, &lyrics, &quit])?;
+    let main = MenuItem::with_id(app, "main", "打开 Listener", true, None::<&str>)
+        .map_err(window_error)?;
+    let play = MenuItem::with_id(app, "toggle", "播放 / 暂停", false, None::<&str>)
+        .map_err(window_error)?;
+    let next =
+        MenuItem::with_id(app, "next", "下一首", true, None::<&str>).map_err(window_error)?;
+    let previous =
+        MenuItem::with_id(app, "previous", "上一首", true, None::<&str>).map_err(window_error)?;
+    let lyrics =
+        MenuItem::with_id(app, "lyrics", "歌词页面", true, None::<&str>).map_err(window_error)?;
+    let quit = MenuItem::with_id(app, "quit", "退出 Listener", true, None::<&str>)
+        .map_err(window_error)?;
+    let menu = Menu::with_items(app, &[&main, &play, &next, &previous, &lyrics, &quit])
+        .map_err(window_error)?;
     let mut pixels = vec![0u8; 32 * 32 * 4];
     for (i, height) in [8, 16, 26, 18, 24, 10].into_iter().enumerate() {
         for x in (3 + i * 5)..(5 + i * 5) {
@@ -169,7 +180,7 @@ pub fn setup(app: &AppHandle, settings: &ShortcutSettings) -> Result<()> {
             }
         }
     }
-    TrayIconBuilder::with_id("listener")
+    let tray = TrayIconBuilder::with_id("listener")
         .icon(tauri::image::Image::new_owned(pixels, 32, 32))
         .icon_as_template(true)
         .tooltip("Listener")
@@ -180,13 +191,16 @@ pub fn setup(app: &AppHandle, settings: &ShortcutSettings) -> Result<()> {
                 eprintln!("Menu action failed: {error:?}")
             }
         })
-        .build(app)?;
+        .build(app)
+        .map_err(window_error)?;
     app.manage(DesktopState {
         bindings: Mutex::new(vec![]),
         configuration: Mutex::new(()),
         shortcut_error: Mutex::new(String::new()),
         quitting: AtomicBool::new(false),
         play_item: play,
+        tray,
+        menubar_title: Mutex::default(),
         last_track: Mutex::new((String::new(), false)),
     });
     if let Err(error) = apply_shortcuts(app, settings) {
@@ -197,7 +211,37 @@ pub fn setup(app: &AppHandle, settings: &ShortcutSettings) -> Result<()> {
     }
     Ok(())
 }
-pub fn update_tray(app: &AppHandle, payload: &serde_json::Value) -> Result<()> {
+// Each element is one user-visible grapheme (segmented by WebKit's Intl.Segmenter).
+fn menubar_title(playing: bool, line: Option<&[String]>) -> String {
+    const LIMIT: usize = 28;
+    let Some(line) = line.filter(|_| playing) else {
+        return String::new();
+    };
+    let mut title: String = line.iter().take(LIMIT).map(String::as_str).collect();
+    if line.len() > LIMIT {
+        title.push('…');
+    }
+    title
+}
+
+#[derive(Default)]
+struct MenubarTitle(String);
+
+impl MenubarTitle {
+    fn update(&mut self, title: String, set_title: impl FnOnce(&str) -> Result<()>) -> Result<()> {
+        if title != self.0 {
+            set_title(&title)?;
+            self.0 = title;
+        }
+        Ok(())
+    }
+}
+
+pub fn update_tray(
+    app: &AppHandle,
+    payload: &serde_json::Value,
+    menubar_line: Option<&[String]>,
+) -> Result<()> {
     let state = app.state::<DesktopState>();
     let mid = payload
         .pointer("/current/mid")
@@ -206,14 +250,26 @@ pub fn update_tray(app: &AppHandle, payload: &serde_json::Value) -> Result<()> {
     let playing = payload["playing"]
         .as_bool()
         .ok_or_else(|| AppError::protocol("companion.playing"))?;
+    let title = menubar_title(playing && !mid.is_empty(), menubar_line);
+    state
+        .menubar_title
+        .lock()
+        .map_err(desktop_error)?
+        .update(title, |text| {
+            state.tray.set_title(Some(text)).map_err(window_error)
+        })?;
     let mut last = state.last_track.lock().map_err(desktop_error)?;
     if last.0 == mid && last.1 == playing {
         return Ok(());
     }
     state
         .play_item
-        .set_text(if playing { "暂停" } else { "播放" })?;
-    state.play_item.set_enabled(!mid.is_empty())?;
+        .set_text(if playing { "暂停" } else { "播放" })
+        .map_err(window_error)?;
+    state
+        .play_item
+        .set_enabled(!mid.is_empty())
+        .map_err(window_error)?;
     *last = (mid.to_owned(), playing);
     Ok(())
 }
@@ -235,7 +291,7 @@ pub fn get_desktop_status(
 #[tauri::command]
 pub fn hide_main(window: WebviewWindow) -> Result<()> {
     main_window(&window)?;
-    window.hide()?;
+    window.hide().map_err(window_error)?;
     Ok(())
 }
 #[tauri::command]
@@ -257,6 +313,45 @@ pub fn is_quitting(app: &AppHandle) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tray_lyrics_use_whole_graphemes_and_clear_when_inactive() {
+        let mut line = vec!["歌".to_owned(); 26];
+        line.extend(["e\u{301}".to_owned(), "👩🏽‍🎤".to_owned()]);
+        assert_eq!(menubar_title(true, Some(&line)), line.concat());
+        line.push("尾".to_owned());
+        assert_eq!(
+            menubar_title(true, Some(&line)),
+            format!("{}e\u{301}👩🏽‍🎤…", "歌".repeat(26))
+        );
+        assert_eq!(menubar_title(false, Some(&line)), "");
+        assert_eq!(menubar_title(true, None), "");
+        assert_eq!(menubar_title(true, Some(&[])), "");
+    }
+
+    #[test]
+    fn tray_only_sets_changed_titles_and_preserves_system_errors() {
+        let mut displayed = MenubarTitle::default();
+        let mut calls = Vec::new();
+        for title in ["", "歌词", "歌词", ""] {
+            displayed
+                .update(title.into(), |s| {
+                    calls.push(s.to_owned());
+                    Ok(())
+                })
+                .unwrap();
+        }
+        assert_eq!(calls, ["歌词", ""]);
+        let result = displayed.update("下一句".into(), |_| Err(desktop_error("system error")));
+        assert_eq!(result.unwrap_err().message, "system error");
+        displayed
+            .update("下一句".into(), |s| {
+                calls.push(s.to_owned());
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(calls, ["歌词", "", "下一句"]);
+    }
+
     #[test]
     fn hotkeys_require_modifiers_and_distinct_bindings() {
         let mut settings = ShortcutSettings::default();

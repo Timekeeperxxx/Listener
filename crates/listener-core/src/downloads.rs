@@ -1,17 +1,15 @@
 use crate::{
     error::{AppError, Result},
-    main_window,
     models::{Download, Track},
-    AppState,
+    AppState, Snapshot,
 };
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
-use tauri::{Emitter, Manager, State, WebviewWindow};
 use tokio::io::AsyncWriteExt;
 
-fn stored_path(root: &Path, owner: &str, filename: &str) -> Result<PathBuf> {
+pub(crate) fn stored_path(root: &Path, owner: &str, filename: &str) -> Result<PathBuf> {
     if filename.is_empty()
         || !filename
             .bytes()
@@ -25,23 +23,14 @@ fn stored_path(root: &Path, owner: &str, filename: &str) -> Result<PathBuf> {
     }
     Ok(root.join("downloads").join(owner).join(filename))
 }
-#[tauri::command]
-pub fn get_downloads(window: WebviewWindow, state: State<'_, AppState>) -> Result<Vec<Download>> {
-    main_window(&window)?;
-    state.db.downloads(&state.snapshot()?.credentials.uin)
-}
-#[tauri::command]
-pub fn cancel_download(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    mid: String,
-) -> Result<()> {
-    main_window(&window)?;
-    cancel_download_core(&state, mid)
+pub fn get_downloads(state: &AppState, snapshot: &Snapshot) -> Result<Vec<Download>> {
+    let _session = state.session_at(snapshot.generation)?;
+    state.db.downloads(&snapshot.credentials.uin)
 }
 
-pub(crate) fn cancel_download_core(state: &AppState, mid: String) -> Result<()> {
-    let owner = state.snapshot()?.credentials.uin;
+pub fn cancel_download_core(state: &AppState, snapshot: &Snapshot, mid: String) -> Result<()> {
+    let _session = state.session_at(snapshot.generation)?;
+    let owner = &snapshot.credentials.uin;
     if let Some(cancel) = state
         .downloads
         .lock()
@@ -52,35 +41,15 @@ pub(crate) fn cancel_download_core(state: &AppState, mid: String) -> Result<()> 
     }
     Ok(())
 }
-#[tauri::command]
-pub async fn download_track(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    track: Track,
-) -> Result<Download> {
-    main_window(&window)?;
-    let root = window
-        .app_handle()
-        .path()
-        .app_data_dir()
-        .map_err(|e| AppError::new("FILE_ERROR", e.to_string()))?;
-    download_track_core(&state, &root, track, |owner, mid, received, total| {
-        window.emit(
-            "download-progress",
-            serde_json::json!({"owner":owner,"mid":mid,"received":received,"total":total}),
-        )?;
-        Ok(())
-    }).await
-}
-
-pub(crate) async fn download_track_core(
+pub async fn download_track_core(
     state: &AppState,
+    snapshot: &Snapshot,
     root: &Path,
     track: Track,
     progress: impl Fn(&str, &str, u64, Option<u64>) -> Result<()> + Send,
 ) -> Result<Download> {
     crate::qq::validate_track(&track)?;
-    let snapshot = state.snapshot()?;
+    state.unchanged(snapshot)?;
     let owner = &snapshot.credentials.uin;
     if state
         .db
@@ -115,14 +84,8 @@ pub(crate) async fn download_track_core(
             .acquire()
             .await
             .map_err(|_| AppError::new("DOWNLOAD_ERROR", "下载队列已关闭。"))?;
-        let source = state
-            .qq
-            .source(
-                &snapshot.credentials,
-                &track,
-                state.db.settings()?.audio_quality,
-            )
-            .await?;
+        let quality = state.db.settings()?.audio_quality;
+        let source = state.read_source(snapshot, &track, quality).await?;
         let ext = if source.quality.contains("FLAC") {
             "flac"
         } else {
@@ -166,7 +129,7 @@ pub(crate) async fn download_track_core(
                 "下载内容不完整或不是可播放的音频，未加入离线曲库。",
             ));
         }
-        state.unchanged(&snapshot)?;
+        state.unchanged(snapshot)?;
         let download = Download {
             track,
             quality: source.quality,
@@ -176,15 +139,22 @@ pub(crate) async fn download_track_core(
         tokio::fs::rename(&part, &target).await?;
         let committed = {
             let session = state.session_lock()?;
-            if session.generation != snapshot.generation { Err(AppError::new("SESSION_CHANGED","账户已变化，下载未加入曲库。")) }
-            else { state.db.save_download(owner, &download) }
+            if session.generation != snapshot.generation {
+                Err(AppError::new(
+                    "SESSION_CHANGED",
+                    "账户已变化，下载未加入曲库。",
+                ))
+            } else {
+                state.db.save_download(owner, &download)
+            }
         };
         if let Err(error) = committed {
             tokio::fs::remove_file(&target).await?;
             return Err(error);
         }
         Ok(download)
-    }).await;
+    })
+    .await;
     state
         .downloads
         .lock()
@@ -219,23 +189,13 @@ async fn cancellable_download(
         result = operation => result,
     }
 }
-#[tauri::command]
-pub async fn remove_download(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
+pub async fn remove_download_core(
+    state: &AppState,
+    snapshot: &Snapshot,
+    root: &Path,
     mid: String,
 ) -> Result<()> {
-    main_window(&window)?;
-    let root = window
-        .app_handle()
-        .path()
-        .app_data_dir()
-        .map_err(|e| AppError::new("FILE_ERROR", e.to_string()))?;
-    remove_download_core(&state, &root, mid).await
-}
-
-pub(crate) async fn remove_download_core(state: &AppState, root: &Path, mid: String) -> Result<()> {
-    let snapshot = state.snapshot()?;
+    state.unchanged(snapshot)?;
     let record = state
         .db
         .downloads(&snapshot.credentials.uin)?
@@ -246,7 +206,7 @@ pub(crate) async fn remove_download_core(state: &AppState, root: &Path, mid: Str
     if path.try_exists()? {
         tokio::fs::remove_file(path).await?;
     }
-    state.unchanged(&snapshot)?;
+    let _session = state.session_at(snapshot.generation)?;
     state.db.remove_download(&snapshot.credentials.uin, &mid)
 }
 pub(crate) fn local_source(
@@ -255,12 +215,7 @@ pub(crate) fn local_source(
     owner: &str,
     mid: &str,
 ) -> Result<Option<crate::models::PlaybackSource>> {
-    let Some(record) = state
-        .db
-        .downloads(owner)?
-        .into_iter()
-        .find(|d| d.track.mid == mid)
-    else {
+    let Some(record) = state.db.download(owner, mid)? else {
         return Ok(None);
     };
     let path = stored_path(root, owner, &record.filename)?;
@@ -276,7 +231,7 @@ pub(crate) fn local_source(
         local: true,
     }))
 }
-fn valid_audio_prefix(bytes: &[u8], ext: &str) -> bool {
+pub(crate) fn valid_audio_prefix(bytes: &[u8], ext: &str) -> bool {
     if ext == "flac" {
         bytes.starts_with(b"fLaC")
     } else {

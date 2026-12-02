@@ -1,0 +1,3 @@
+[build]
+# Keep the bundle and updater paths used by the packaging scripts.
+target-dir = "src-tauri/target"

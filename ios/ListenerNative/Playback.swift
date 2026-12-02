@@ -40,6 +40,8 @@ final class Player {
     private(set) var position: Double = 0
     private(set) var seekRevision = 0
     private(set) var quality = ""
+    private(set) var cacheRevision = 0
+    private(set) var cacheError: String?
     private(set) var lyrics: Lyrics?
     private(set) var lyricError: String?
     private(set) var lyricsLoading = false
@@ -143,6 +145,7 @@ final class Player {
         loading = false
         quality = ""
         error = nil
+        cacheError = nil
         owner = newOwner
         publishNowPlaying()
         guard let newOwner else { return }
@@ -230,6 +233,7 @@ final class Player {
                             self.loading = false
                             self.publishNowPlaying()
                             self.persist()
+                            if !source.local { self.cacheAudio(for: track) }
                             do { try await Core.perform("record", ["track": track]) }
                             catch { if request == self.revision { self.error = error.localizedDescription } }
                         }
@@ -258,11 +262,26 @@ final class Player {
                 let value: Lyrics = try await Core.call("lyrics", ["track": track])
                 guard !Task.isCancelled, current?.mid == track.mid else { return }
                 lyrics = value
+                cacheRevision += 1
             } catch {
                 guard !Task.isCancelled, current?.mid == track.mid else { return }
                 lyricError = error.localizedDescription
             }
             lyricsLoading = false
+        }
+    }
+
+    private func cacheAudio(for track: Track) {
+        guard let owner else { return }
+        Task {
+            do {
+                try await Core.perform("cacheTrack", ["owner": owner, "track": track])
+                if self.owner == owner { cacheError = nil }
+            }
+            catch {
+                if self.owner == owner { cacheError = error.localizedDescription }
+            }
+            if self.owner == owner { cacheRevision += 1 }
         }
     }
 
@@ -519,6 +538,7 @@ final class Player {
         }
         stepMixFade()
         mixNotice = "已使用 QQ 自动衔接。"
+        if !source.local { cacheAudio(for: track) }
         fetchLyrics(for: track)
         publishNowPlaying()
         persist()

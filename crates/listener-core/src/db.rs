@@ -102,6 +102,19 @@ impl Database {
         let rows = stmt.query_map([owner], |r| r.get::<_, String>(0))?;
         rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
     }
+    pub fn download(&self, owner: &str, mid: &str) -> Result<Option<Download>> {
+        let payload: Option<String> = self
+            .connection()?
+            .query_row(
+                "SELECT payload FROM downloads WHERE owner=?1 AND mid=?2",
+                params![owner, mid],
+                |row| row.get(0),
+            )
+            .optional()?;
+        payload
+            .map(|raw| Ok(serde_json::from_str(&raw)?))
+            .transpose()
+    }
     pub fn save_download(&self, owner: &str, download: &Download) -> Result<()> {
         self.connection()?.execute(
             "INSERT INTO downloads(owner,mid,payload) VALUES(?1,?2,?3)",

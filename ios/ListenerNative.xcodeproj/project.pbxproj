@@ -21,8 +21,21 @@
 		A10B12000000000000000001 /* Playback.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10B11000000000000000001; };
 		A10B12000000000000000002 /* ListenerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10B11000000000000000002; };
 		A10B12000000000000000003 /* Browse.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10B11000000000000000003; };
+		A10B12000000000000000007 /* HomePage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10B11000000000000000007; };
+		A10B12000000000000000008 /* DiscoverPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10B11000000000000000008; };
+		A10B12000000000000000009 /* LibraryPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10B11000000000000000009; };
+		A10B1200000000000000000A /* TrackRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10B1100000000000000000A; };
+		A10B1200000000000000000B /* CatalogCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10B1100000000000000000B; };
+		A10B1200000000000000000C /* CollectionControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10B1100000000000000000C; };
+		A10B1200000000000000000D /* CatalogDetailPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10B1100000000000000000D; };
 		A10B12000000000000000004 /* NowPlaying.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10B11000000000000000004; };
+		A10B1200000000000000000E /* PlaybackControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10B1100000000000000000E; };
+		A10B1200000000000000000F /* PlayerBackdrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10B1100000000000000000F; };
+		A10B12000000000000000010 /* QueuePage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10B11000000000000000010; };
+		A10B12000000000000000011 /* LyricPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10B11000000000000000011; };
+		A10B12000000000000000012 /* LyricRendering.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10B11000000000000000012; };
 		A10B12000000000000000005 /* Account.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10B11000000000000000005; };
+		A10B12000000000000000006 /* QQLogin.m in Sources */ = {isa = PBXBuildFile; fileRef = A10B11000000000000000006; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -41,8 +54,21 @@
 		A10B11000000000000000001 /* Playback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerNative/Playback.swift; sourceTree = "<group>"; };
 		A10B11000000000000000002 /* ListenerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerNative/ListenerApp.swift; sourceTree = "<group>"; };
 		A10B11000000000000000003 /* Browse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerNative/Browse.swift; sourceTree = "<group>"; };
+		A10B11000000000000000007 /* HomePage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerNative/HomePage.swift; sourceTree = "<group>"; };
+		A10B11000000000000000008 /* DiscoverPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerNative/DiscoverPage.swift; sourceTree = "<group>"; };
+		A10B11000000000000000009 /* LibraryPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerNative/LibraryPage.swift; sourceTree = "<group>"; };
+		A10B1100000000000000000A /* TrackRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerNative/TrackRow.swift; sourceTree = "<group>"; };
+		A10B1100000000000000000B /* CatalogCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerNative/CatalogCards.swift; sourceTree = "<group>"; };
+		A10B1100000000000000000C /* CollectionControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerNative/CollectionControls.swift; sourceTree = "<group>"; };
+		A10B1100000000000000000D /* CatalogDetailPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerNative/CatalogDetailPages.swift; sourceTree = "<group>"; };
 		A10B11000000000000000004 /* NowPlaying.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerNative/NowPlaying.swift; sourceTree = "<group>"; };
+		A10B1100000000000000000E /* PlaybackControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerNative/PlaybackControls.swift; sourceTree = "<group>"; };
+		A10B1100000000000000000F /* PlayerBackdrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerNative/PlayerBackdrop.swift; sourceTree = "<group>"; };
+		A10B11000000000000000010 /* QueuePage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerNative/QueuePage.swift; sourceTree = "<group>"; };
+		A10B11000000000000000011 /* LyricPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerNative/LyricPanel.swift; sourceTree = "<group>"; };
+		A10B11000000000000000012 /* LyricRendering.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerNative/LyricRendering.swift; sourceTree = "<group>"; };
 		A10B11000000000000000005 /* Account.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerNative/Account.swift; sourceTree = "<group>"; };
+		A10B11000000000000000006 /* QQLogin.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ListenerNative/QQLogin.m; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -89,8 +115,21 @@
 				A10B11000000000000000001 /* Playback.swift */,
 				A10B11000000000000000002 /* ListenerApp.swift */,
 				A10B11000000000000000003 /* Browse.swift */,
+				A10B11000000000000000007 /* HomePage.swift */,
+				A10B11000000000000000008 /* DiscoverPage.swift */,
+				A10B11000000000000000009 /* LibraryPage.swift */,
+				A10B1100000000000000000A /* TrackRow.swift */,
+				A10B1100000000000000000B /* CatalogCards.swift */,
+				A10B1100000000000000000C /* CollectionControls.swift */,
+				A10B1100000000000000000D /* CatalogDetailPages.swift */,
 				A10B11000000000000000004 /* NowPlaying.swift */,
+				A10B1100000000000000000E /* PlaybackControls.swift */,
+				A10B1100000000000000000F /* PlayerBackdrop.swift */,
+				A10B11000000000000000010 /* QueuePage.swift */,
+				A10B11000000000000000011 /* LyricPanel.swift */,
+				A10B11000000000000000012 /* LyricRendering.swift */,
 				A10B11000000000000000005 /* Account.swift */,
+				A10B11000000000000000006 /* QQLogin.m */,
 				4B384D5A9D1661861F8E07F2 /* Listener */,
 				CD08EFA10F0836364833CA37 /* Frameworks */,
 				4567742F587AF30BF5CFC682 /* Products */,
@@ -201,8 +240,21 @@
 				A10B12000000000000000001 /* Playback.swift in Sources */,
 				A10B12000000000000000002 /* ListenerApp.swift in Sources */,
 				A10B12000000000000000003 /* Browse.swift in Sources */,
+				A10B12000000000000000007 /* HomePage.swift in Sources */,
+				A10B12000000000000000008 /* DiscoverPage.swift in Sources */,
+				A10B12000000000000000009 /* LibraryPage.swift in Sources */,
+				A10B1200000000000000000A /* TrackRow.swift in Sources */,
+				A10B1200000000000000000B /* CatalogCards.swift in Sources */,
+				A10B1200000000000000000C /* CollectionControls.swift in Sources */,
+				A10B1200000000000000000D /* CatalogDetailPages.swift in Sources */,
 				A10B12000000000000000004 /* NowPlaying.swift in Sources */,
+				A10B1200000000000000000E /* PlaybackControls.swift in Sources */,
+				A10B1200000000000000000F /* PlayerBackdrop.swift in Sources */,
+				A10B12000000000000000010 /* QueuePage.swift in Sources */,
+				A10B12000000000000000011 /* LyricPanel.swift in Sources */,
+				A10B12000000000000000012 /* LyricRendering.swift in Sources */,
 				A10B12000000000000000005 /* Account.swift in Sources */,
+				A10B12000000000000000006 /* QQLogin.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -225,7 +277,8 @@
 				INFOPLIST_FILE = ListenerNative/Info.plist;
 				"LISTENER_RUST_TARGET[sdk=iphoneos*]" = "aarch64-apple-ios";
 				"LISTENER_RUST_TARGET[sdk=iphonesimulator*]" = "aarch64-apple-ios-sim";
-				LISTENER_RUST_LIB = "$(PROJECT_DIR)/../src-tauri/target/ios-native-core/$(LISTENER_RUST_TARGET)/$(LISTENER_RUST_PROFILE)/liblistener_lib.a";
+				LISTENER_RUST_TARGET_DIR = "$(PROJECT_DIR)/../src-tauri/target/ios-native-core";
+				LISTENER_RUST_LIB = "$(LISTENER_RUST_TARGET_DIR)/$(LISTENER_RUST_TARGET)/$(LISTENER_RUST_PROFILE)/liblistener_ios_ffi.a";
 				PRODUCT_BUNDLE_IDENTIFIER = com.listener.music;
 				MARKETING_VERSION = 0.6.1;
 				CURRENT_PROJECT_VERSION = 1;
@@ -384,7 +437,8 @@
 				INFOPLIST_FILE = ListenerNative/Info.plist;
 				"LISTENER_RUST_TARGET[sdk=iphoneos*]" = "aarch64-apple-ios";
 				"LISTENER_RUST_TARGET[sdk=iphonesimulator*]" = "aarch64-apple-ios-sim";
-				LISTENER_RUST_LIB = "$(PROJECT_DIR)/../src-tauri/target/ios-native-core/$(LISTENER_RUST_TARGET)/$(LISTENER_RUST_PROFILE)/liblistener_lib.a";
+				LISTENER_RUST_TARGET_DIR = "$(PROJECT_DIR)/../src-tauri/target/ios-native-core";
+				LISTENER_RUST_LIB = "$(LISTENER_RUST_TARGET_DIR)/$(LISTENER_RUST_TARGET)/$(LISTENER_RUST_PROFILE)/liblistener_ios_ffi.a";
 				PRODUCT_BUNDLE_IDENTIFIER = com.listener.music;
 				MARKETING_VERSION = 0.6.1;
 				CURRENT_PROJECT_VERSION = 1;

@@ -324,6 +324,7 @@ struct SettingsPage: View {
     @State private var saveError: String?
     @State private var confirmingLogout = false
     @State private var saving = false
+    @State private var cacheLimitDraft: String?
 
     var body: some View {
         NavigationStack {
@@ -349,6 +350,7 @@ struct SettingsPage: View {
                 } else if saveError == nil {
                     ProgressView("正在读取设置")
                 }
+                cacheSection
                 if let saveError { Text(saveError).foregroundStyle(.secondary) }
             }
             .navigationTitle("设置")
@@ -370,6 +372,49 @@ struct SettingsPage: View {
             do { settings = try await Core.call("settings") }
             catch { saveError = error.localizedDescription }
         }
+        .task {
+            await model.refreshCacheStatus()
+        }
+    }
+
+    private var cacheSection: some View {
+        Section {
+            if let status = model.cacheStatus {
+                let limit = Binding(get: { cacheLimitDraft ?? String(status.limitMb) }, set: { cacheLimitDraft = $0 })
+                LabeledContent("缓存占用", value: cacheSize(status.audioBytes + status.lyricBytes))
+                LabeledContent("歌曲缓存", value: cacheSize(status.audioBytes))
+                LabeledContent("歌词缓存", value: cacheSize(status.lyricBytes))
+                LabeledContent("手动下载", value: cacheSize(status.downloadBytes))
+                TextField("缓存上限（MB）", text: limit)
+                    .keyboardType(.numberPad)
+                    .disabled(model.updatingCache)
+                Button("应用缓存上限") {
+                    guard let mb = Int(limit.wrappedValue) else { return }
+                    Task {
+                        await model.setCacheLimit(mb)
+                        if model.cacheStatus?.limitMb == mb { cacheLimitDraft = nil }
+                    }
+                }
+                .disabled(model.updatingCache || !(16...512).contains(Int(limit.wrappedValue) ?? 0) || Int(limit.wrappedValue) == status.limitMb)
+                Button("一键清理缓存", role: .destructive) { Task { await model.clearCache() } }
+                    .disabled(model.updatingCache)
+            } else if model.cacheError == nil {
+                ProgressView("正在统计缓存")
+            }
+            if let error = model.cacheError {
+                Text(error).foregroundStyle(.secondary)
+                Button("重新统计") { Task { await model.refreshCacheStatus() } }
+            }
+            if let error = player.cacheError { Text("歌曲缓存失败：\(error)").foregroundStyle(.secondary) }
+        } header: {
+            Text("缓存管理")
+        } footer: {
+            Text("可设置 16–512 MB。歌曲播放后会在后台缓存，歌曲和歌词共用此上限。手动下载会保留。")
+        }
+    }
+
+    private func cacheSize(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     private var settingsForm: some View {

@@ -28,7 +28,7 @@ fn decode(raw: &str) -> Result<String> {
         return Ok(String::new());
     }
     let invalid = || AppError::new("LYRICS_FORMAT", "QQ 音乐歌词格式无法解析。");
-    let text = if raw.len() % 16 == 0 && raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+    let text = if raw.len().is_multiple_of(16) && raw.bytes().all(|b| b.is_ascii_hexdigit()) {
         if raw.len() > 1024 * 1024 {
             return Err(invalid());
         }
@@ -38,7 +38,7 @@ fn decode(raw: &str) -> Result<String> {
         }
         decoded
     } else if !raw.contains('[')
-        && raw.len() % 4 == 0
+        && raw.len().is_multiple_of(4)
         && raw
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))

@@ -104,13 +104,13 @@ fn cancelled() -> AppError {
 #[cfg(target_os = "ios")]
 #[derive(serde::Serialize)]
 #[serde(tag = "status", rename_all = "lowercase")]
-pub(crate) enum SmsSendResult {
+pub enum SmsSendResult {
     Sent { generation: u64 },
     Challenge { generation: u64 },
 }
 
 #[cfg(target_os = "ios")]
-pub(crate) async fn send_login_sms_core(state: &AppState, phone: String) -> Result<SmsSendResult> {
+pub async fn send_login_sms_core(state: &AppState, phone: String) -> Result<SmsSendResult> {
     validate_phone(&phone)?;
     let generation = begin_login(state)?;
     let session_generation = state.session_lock()?.generation;
@@ -160,12 +160,12 @@ fn pending_sms(state: &AppState, generation: u64) -> Result<SmsLogin> {
 }
 
 #[cfg(target_os = "ios")]
-pub(crate) fn sms_challenge(state: &AppState, generation: u64) -> Result<url::Url> {
+pub fn sms_challenge(state: &AppState, generation: u64) -> Result<url::Url> {
     pending_sms(state, generation)?.challenge.ok_or_else(cancelled)
 }
 
 #[cfg(target_os = "ios")]
-pub(crate) async fn verify_login_sms_core(state: &AppState, generation: u64, code: String) -> Result<Profile> {
+pub async fn verify_login_sms_core(state: &AppState, generation: u64, code: String) -> Result<Profile> {
     validate_code(&code)?;
     let sms = pending_sms(state, generation)?;
     let mut block = state

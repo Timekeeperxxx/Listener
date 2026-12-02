@@ -430,6 +430,7 @@ impl QqMusic {
         };
         let line = match line {
             Ok(v) => Some(v),
+            Err(e) if auth.is_some() && e.code == "AUTH_EXPIRED" => return Err(e),
             Err(e) => {
                 warnings.push(format!("逐行歌词暂不可用：{}", e.message));
                 None
@@ -590,7 +591,9 @@ pub(crate) fn map_playlist(v: &Value, kind: &str) -> Result<Playlist> {
 pub(crate) fn timestamp(raw: &Value, fields: &[&str]) -> Option<u64> {
     fields.iter().filter_map(|field| number(&raw[*field])).find_map(|value| {
         let seconds = if value >= 1_000_000_000_000 { value / 1000 } else { value };
-        (seconds >= 100_000_000 && seconds <= 32_503_680_000).then_some(seconds)
+        (100_000_000..=32_503_680_000)
+            .contains(&seconds)
+            .then_some(seconds)
     })
 }
 

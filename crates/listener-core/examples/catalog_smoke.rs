@@ -1,4 +1,4 @@
-use listener_lib::qq::QqMusic;
+use listener_core::{models::ArtistSongOrder, qq::QqMusic};
 use serde_json::json;
 
 #[tokio::main(flavor = "current_thread")]
@@ -15,10 +15,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     eprintln!("Checking detail");
     let detail = qq.artist_detail(None, "0025NhlN2yWrP4").await?;
     eprintln!("Checking songs");
-    let songs = qq.artist_songs(None, "0025NhlN2yWrP4", 0).await?;
+    let songs = qq
+        .artist_songs(None, "0025NhlN2yWrP4", 0, ArtistSongOrder::Popular)
+        .await?;
     eprintln!("Checking songs2");
     let songs2 = qq
-        .artist_songs(None, "0025NhlN2yWrP4", songs.next_offset)
+        .artist_songs(
+            None,
+            "0025NhlN2yWrP4",
+            songs.next_offset,
+            ArtistSongOrder::Popular,
+        )
         .await?;
     assert_ne!(songs.items[0].mid, songs2.items[0].mid);
     eprintln!("Checking albums");

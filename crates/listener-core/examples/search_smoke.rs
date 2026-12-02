@@ -1,4 +1,4 @@
-use listener_lib::qq::QqMusic;
+use listener_core::qq::QqMusic;
 use serde_json::json;
 
 #[tokio::main(flavor = "current_thread")]

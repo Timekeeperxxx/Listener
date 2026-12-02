@@ -2033,14 +2033,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 name = "listener"
 version = "0.6.1"
 dependencies = [
- "amll-lyric",
- "base64 0.22.1",
- "cc",
- "futures-util",
- "keyring",
- "regex",
- "reqwest 0.12.28",
- "rusqlite",
+ "listener-core",
  "serde",
  "serde_json",
  "tauri",
@@ -2048,9 +2041,36 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-updater",
  "tokio",
+]
+
+[[package]]
+name = "listener-core"
+version = "0.6.1"
+dependencies = [
+ "amll-lyric",
+ "base64 0.22.1",
+ "futures-util",
+ "keyring",
+ "regex",
+ "reqwest 0.12.28",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tokio",
  "tokio-tungstenite",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "listener-ios-ffi"
+version = "0.6.1"
+dependencies = [
+ "listener-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
 ]
 
 [[package]]

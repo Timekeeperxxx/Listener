@@ -1,13 +1,11 @@
 use crate::{
     error::{AppError, Result},
-    main_window,
     models::Track,
     qq::{validate_track, QqMusic},
-    AppState,
+    AppState, Snapshot,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tauri::{State, WebviewWindow};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -96,19 +94,17 @@ impl QqMusic {
     }
 }
 
-#[tauri::command]
-pub async fn get_qq_mix_plan(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
+pub async fn get_qq_mix_plan_core(
+    state: &AppState,
+    snapshot: &Snapshot,
     from: Track,
     to: Track,
 ) -> Result<QqMixPlan> {
-    main_window(&window)?;
-    let snapshot = state.snapshot()?;
+    state.unchanged(snapshot)?;
     validate_track(&from)?;
     validate_track(&to)?;
     let plan = state.qq.mix_plan(&from.mid, &to.mid).await?;
-    state.unchanged(&snapshot)?;
+    state.unchanged(snapshot)?;
     Ok(plan)
 }
 
