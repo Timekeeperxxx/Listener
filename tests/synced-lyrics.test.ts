@@ -136,6 +136,26 @@ describe('lyric frame ownership', () => {
     expect(frames.size).toBe(0)
     expect(renderer.dispose).toHaveBeenCalledOnce()
   })
+  it('parks AMLL word animations while hidden and reuses the renderer when shown', async () => {
+    const { props, renderer } = mount()
+    const originalBuilds = renderer.setLyricLines.mock.calls.length
+    props.active = false
+    await nextTick()
+    expect(renderer.pause).toHaveBeenCalledOnce()
+    expect(frames.size).toBe(0)
+    props.active = true
+    await nextTick()
+    expect(renderer.setLyricLines).toHaveBeenCalledTimes(originalBuilds)
+    expect(renderer.resume).toHaveBeenCalledTimes(2)
+    props.active = false
+    await nextTick()
+    props.lines = followLines()
+    await nextTick()
+    expect(renderer.setLyricLines).toHaveBeenCalledTimes(originalBuilds)
+    props.active = true
+    await nextTick()
+    expect(renderer.setLyricLines).toHaveBeenCalledTimes(originalBuilds + 1)
+  })
   it('changing translations rebuilds lyrics at the current position and preserves pause state', async () => {
     const { props, readTime, renderer } = mount(false)
     const lines: LyricLine[] = [{ startTime: 42000, endTime: 46000, words: [{ word: 'Hello', startTime: 42000, endTime: 46000 }], translatedLyric: '你好', romanLyric: '', isBG: false, isDuet: false }]

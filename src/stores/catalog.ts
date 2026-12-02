@@ -19,6 +19,8 @@ export const useCatalogStore = defineStore('catalog', () => {
   const newestSongs = shallowRef(empty<Track>())
   const discography = shallowRef(empty<CatalogAlbum>())
   const artistMid = ref('')
+  const artistTab = ref<'overview' | 'songs' | 'albums' | 'about'>('overview')
+  const artistSongOrder = ref<ArtistSongOrder>('popular')
   const albumMid = ref('')
   const artistState = ref<LoadState>('idle')
   const albumState = ref<LoadState>('idle')
@@ -55,6 +57,10 @@ export const useCatalogStore = defineStore('catalog', () => {
   }
   async function loadArtist(mid: string, force = false) {
     if (!force && artistMid.value === mid && artistState.value === 'ready') return
+    if (artistMid.value !== mid) {
+      artistTab.value = 'overview'
+      artistSongOrder.value = 'popular'
+    }
     const request = ++artistRequest
     artistMid.value = mid; artist.value = null; songs.value = empty(); newestSongs.value = empty(); discography.value = empty()
     artistState.value = 'loading'; artistError.value = ''
@@ -106,6 +112,32 @@ export const useCatalogStore = defineStore('catalog', () => {
     }
     return [...new Map(list.value.items.map(track => [track.mid, track])).values()]
   }
+  // A route keeps the loaded arrays by reference. An in-flight next-page request
+  // belongs to the old artist generation and can be resumed from its saved offset.
+  function savedList<T>(page: CatalogList<T>): CatalogList<T> {
+    return page.state === 'loading' ? { ...page, state: page.items.length ? 'ready' : 'idle' } : page
+  }
+
+  function captureArtist(mid: string) {
+    if (artistMid.value !== mid || artistState.value !== 'ready' || !artist.value) return null
+    return { mid, detail: artist.value, tab: artistTab.value, order: artistSongOrder.value,
+      songs: savedList(songs.value), newestSongs: savedList(newestSongs.value), albums: savedList(discography.value) }
+  }
+
+  function restoreArtist(page: NonNullable<ReturnType<typeof captureArtist>>) {
+    artistTab.value = page.tab
+    artistSongOrder.value = page.order
+    if (artistMid.value === page.mid) return
+    artistRequest++
+    artistMid.value = page.mid
+    artist.value = page.detail
+    artistState.value = 'ready'
+    artistError.value = ''
+    songs.value = page.songs
+    newestSongs.value = page.newestSongs
+    discography.value = page.albums
+  }
+
   async function loadAlbum(mid: string, force = false) {
     if (!force && albumMid.value === mid && albumState.value === 'ready') return
     const request = ++albumRequest
@@ -121,10 +153,11 @@ export const useCatalogStore = defineStore('catalog', () => {
   function reset() {
     artistsRequest++; albumsRequest++; artistRequest++; albumRequest++
     artists.value = empty(); albums.value = empty(); songs.value = empty(); newestSongs.value = empty(); discography.value = empty()
+    artistTab.value = 'overview'; artistSongOrder.value = 'popular'
     artist.value = null; album.value = null; artistMid.value = ''; albumMid.value = ''
     artistState.value = 'idle'; albumState.value = 'idle'; artistError.value = ''; albumError.value = ''
     artistQuery.value = ''; albumQuery.value = ''; artistArea.value = -100; albumArea.value = 1
   }
   return { artists, albums, artistQuery, albumQuery, artistArea, albumArea, artist, album, songs, newestSongs, discography,
-    artistState, albumState, artistError, albumError, loadArtists, loadAlbums, loadArtist, loadAlbum, loadArtistSongs, loadArtistAlbums, completeArtistSongs, reset }
+    artistState, albumState, artistError, albumError, artistTab, artistSongOrder, captureArtist, restoreArtist, loadArtists, loadAlbums, loadArtist, loadAlbum, loadArtistSongs, loadArtistAlbums, completeArtistSongs, reset }
 })

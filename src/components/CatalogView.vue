@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ChevronRight, Disc3, Heart, LoaderCircle, Play, Search, Shuffle, Users, X } from '@lucide/vue'
 import { errorMessage } from '../lib/api'
 import { useCatalogStore } from '../stores/catalog'
 import { useSavedCatalogStore } from '../stores/saved-catalog'
-import type { ArtistSongOrder, Track, TrackMenuTarget } from '../types'
+import type { Track, TrackMenuTarget } from '../types'
 import CoverArt from './CoverArt.vue'
+import CoverHero from './CoverHero.vue'
 import TrackList from './TrackList.vue'
 import AlbumGrid from './AlbumGrid.vue'
 import CatalogPager from './CatalogPager.vue'
@@ -34,8 +36,7 @@ const scope = ref<'browse' | 'saved'>('browse')
 const preparingArtist = ref(false)
 const playbackError = ref('')
 const filter = ref('')
-const artistTab = ref<'overview' | 'songs' | 'albums' | 'about'>('overview')
-const artistSongOrder = ref<ArtistSongOrder>('popular')
+const { artistTab, artistSongOrder } = storeToRefs(catalog)
 let artistPlaybackRequest = 0
 const artist = computed(() => catalog.artist)
 const album = computed(() => catalog.album)
@@ -54,8 +55,6 @@ watch(() => [props.view, props.artistMid, props.albumId], () => {
   artistPlaybackRequest++
   preparingArtist.value = false
   playbackError.value = ''
-  artistTab.value = 'overview'
-  artistSongOrder.value = 'popular'
   if (props.view === 'artists') {
     filter.value = catalog.artistQuery
     if (catalog.artists.state === 'idle') void catalog.loadArtists()
@@ -65,9 +64,9 @@ watch(() => [props.view, props.artistMid, props.albumId], () => {
   } else if (props.view === 'artist') void catalog.loadArtist(props.artistMid)
   else void catalog.loadAlbum(props.albumId)
 }, { immediate: true })
-watch(artistSongOrder, order => {
+watch([artistSongOrder, () => catalog.artistState, () => props.view], ([order]) => {
   playbackError.value = ''
-  if (orderedSongs.value.state === 'idle') void catalog.loadArtistSongs(order)
+  if (props.view === 'artist' && orderedSongs.value.state === 'idle') void catalog.loadArtistSongs(order)
 })
 onBeforeUnmount(() => { artistPlaybackRequest++ })
 async function playArtist(shuffle = false) {
@@ -155,7 +154,7 @@ function changeArea(event: Event) {
               <button v-if="artistTab === 'overview' && artistTracks.length" class="text-button" aria-label="查看全部歌曲" @click="artistTab = 'songs'">查看全部<ChevronRight :size="14" /></button>
             </div>
           </div>
-          <TrackList v-if="artistTracks.length" :tracks="artistTracks" :current-mid="currentMid" :playing="playing" :compact="artistTab === 'overview'" :cover-playback="artistTab === 'overview'"
+          <TrackList :key="artistTab + artistSongOrder" v-if="artistTracks.length" :tracks="artistTracks" :current-mid="currentMid" :playing="playing" :compact="artistTab === 'overview'" :cover-playback="artistTab === 'overview'"
             @play="track => emit('play', track, orderedSongs.items)" @artist="(name, track) => emit('artist', name, track)" @album="track => emit('album', track)"
             @play-next="track => emit('playNext', track)" @enqueue="track => emit('enqueue', track)" @actions="target => emit('actions', { ...target, tracks: orderedSongs.items, sequential: true })" />
           <p v-else-if="orderedSongs.state === 'ready'" class="muted">QQ 音乐暂未提供歌曲。</p>
@@ -183,7 +182,7 @@ function changeArea(event: Event) {
 
     <template v-else-if="view === 'album' && album && catalog.albumState === 'ready'">
       <nav class="catalog-breadcrumb" aria-label="当前位置"><button @click="emit('navigate', 'albums')">专辑</button><ChevronRight :size="13" /><span>{{ album.album.name }}</span></nav>
-      <div class="album-hero"><CoverArt :src="album.album.cover" :alt="album.album.name" class="album-hero-art" /><div class="album-hero-copy"><span class="content-kind">{{ album.album.albumType || '专辑' }}</span><h1>{{ album.album.name }}</h1><div class="album-artist-link"><template v-for="(item, index) in album.album.artists" :key="item.mid"><span v-if="index"> / </span><button v-if="item.mid" @click="emit('navigate', 'artist', item.mid)">{{ item.name }}</button><span v-else>{{ item.name }}</span></template><ChevronRight :size="16" /></div><p>{{ [album.genre, album.language, `${album.tracks.length} 首歌曲`, `${albumMinutes} 分钟`].filter(Boolean).join(' · ') }}</p><div class="catalog-play-actions"><button class="button primary" :disabled="!album.tracks.length" @click="emit('play', album.tracks[0]!, album.tracks)"><Play :size="15" fill="currentColor" />播放</button><button class="button secondary" :disabled="!album.tracks.length" @click="emit('shuffle', album.tracks)"><Shuffle :size="16" />随机播放</button><button class="button secondary catalog-save" :class="{ selected: saved.hasAlbum(album.album.mid) }" :disabled="saved.state !== 'ready' || !!saved.busy" :aria-pressed="saved.hasAlbum(album.album.mid)" @click="saved.toggleAlbum(album.album)"><Heart :size="16" :fill="saved.hasAlbum(album.album.mid) ? 'currentColor' : 'none'" />{{ saved.hasAlbum(album.album.mid) ? '已收藏' : '收藏专辑' }}</button></div></div></div>
+      <CoverHero class="album-hero" :cover="album.album.cover"><CoverArt :src="album.album.cover" :alt="album.album.name" class="album-hero-art" /><div class="album-hero-copy"><span class="content-kind">{{ album.album.albumType || '专辑' }}</span><h1>{{ album.album.name }}</h1><div class="album-artist-link"><template v-for="(item, index) in album.album.artists" :key="item.mid"><span v-if="index"> / </span><button v-if="item.mid" @click="emit('navigate', 'artist', item.mid)">{{ item.name }}</button><span v-else>{{ item.name }}</span></template><ChevronRight :size="16" /></div><p>{{ [album.genre, album.language, `${album.tracks.length} 首歌曲`, `${albumMinutes} 分钟`].filter(Boolean).join(' · ') }}</p><div class="catalog-play-actions"><button class="button primary" :disabled="!album.tracks.length" @click="emit('play', album.tracks[0]!, album.tracks)"><Play :size="15" fill="currentColor" />播放</button><button class="button secondary" :disabled="!album.tracks.length" @click="emit('shuffle', album.tracks)"><Shuffle :size="16" />随机播放</button><button class="button secondary catalog-save" :class="{ selected: saved.hasAlbum(album.album.mid) }" :disabled="saved.state !== 'ready' || !!saved.busy" :aria-pressed="saved.hasAlbum(album.album.mid)" @click="saved.toggleAlbum(album.album)"><Heart :size="16" :fill="saved.hasAlbum(album.album.mid) ? 'currentColor' : 'none'" />{{ saved.hasAlbum(album.album.mid) ? '已收藏' : '收藏专辑' }}</button></div></div></CoverHero>
       <TrackList :tracks="album.tracks" :current-mid="currentMid" :playing="playing" @play="track => emit('play', track, album!.tracks)" @artist="(name, track) => emit('artist', name, track)" @album="track => emit('album', track)" @play-next="track => emit('playNext', track)" @enqueue="track => emit('enqueue', track)" @actions="target => emit('actions', target)" />
       <div class="album-release"><span>{{ album.album.publishDate }}</span><span v-if="album.company"> · {{ album.company }}</span></div>
       <section class="album-about"><h2>专辑介绍</h2><p>{{ album.description || 'QQ 音乐暂未提供专辑介绍。' }}</p></section>

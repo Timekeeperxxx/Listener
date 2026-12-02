@@ -4,8 +4,9 @@ import { ChevronLeft, ChevronRight, Download, Heart, ListEnd, ListMusic, ListPlu
 import { useLibraryStore } from '../stores/library'
 import { useDownloadsStore } from '../stores/downloads'
 import { usePlayerStore } from '../stores/player'
-import { positionMenu, positionSubmenu } from '../lib/menu-position'
+import { positionMenu, positionPointMenu, positionSubmenu } from '../lib/menu-position'
 import type { TrackMenuTarget } from '../types'
+const props = defineProps<{ queue?: boolean }>()
 const emit = defineEmits<{ downloads: [] }>()
 const library = useLibraryStore(), downloads = useDownloadsStore(), player = usePlayerStore()
 const context = shallowRef<TrackMenuTarget | null>(null)
@@ -33,16 +34,23 @@ function close(restoreFocus = true) {
   if (anchor) { anchor.setAttribute('aria-expanded', 'false'); if (restoreFocus && anchor.isConnected) anchor.focus({ preventScroll: true }) }
 }
 async function open(target: TrackMenuTarget) {
-  if (context.value?.anchor === target.anchor) { close(); return }
+  if (!target.point && context.value?.anchor === target.anchor) { close(); return }
   close(false)
   context.value = target; library.mutationError = ''; submenu.value = null; positioned.value = false
   target.anchor.setAttribute('aria-expanded', 'true')
   await nextTick()
   if (context.value !== target) return
-  location.value = positionMenu(target.anchor.getBoundingClientRect(), panel.value!.getBoundingClientRect(), { width: innerWidth, height: innerHeight })
+  const size = panel.value!.getBoundingClientRect(), viewport = { width: innerWidth, height: innerHeight }
+  const point = target.point ? positionPointMenu(target.point, size, viewport) : positionMenu(target.anchor.getBoundingClientRect(), size, viewport)
+  location.value = relativeToHost(point)
   positioned.value = true
   await nextTick()
   if (context.value === target) items(panel.value!)[0]!.focus({ preventScroll: true })
+}
+// Position menus relative to their host, including during the drawer transition.
+function relativeToHost(point: { left: number; top: number }) {
+  const origin = host.value!.getBoundingClientRect()
+  return { left: point.left - origin.left, top: point.top - origin.top }
 }
 async function showSubmenu(kind: 'playlists' | 'download', focus = false) {
   submenu.value = kind; subPositioned.value = false
@@ -50,13 +58,13 @@ async function showSubmenu(kind: 'playlists' | 'download', focus = false) {
   if (!context.value || submenu.value !== kind) return
   const trigger = kind === 'playlists' ? addTrigger.value! : downloadTrigger.value!
   const result = positionSubmenu(panel.value!.getBoundingClientRect(), trigger.getBoundingClientRect(), subPanel.value!.getBoundingClientRect(), { width: innerWidth, height: innerHeight })
-  subLocation.value = { left: result.left, top: result.top }; opensLeft.value = result.opensLeft; subPositioned.value = true
+  subLocation.value = relativeToHost(result); opensLeft.value = result.opensLeft; subPositioned.value = true
   await nextTick()
   if (focus && context.value && submenu.value === kind) (items(subPanel.value!)[0] ?? subPanel.value!).focus({ preventScroll: true })
 }
 function hideSubmenu() { submenu.value = null }
 function outside(event: Event) {
-  if (context.value && !host.value!.contains(event.target as Node) && !context.value.anchor.contains(event.target as Node)) close(false)
+  if (context.value && !host.value!.contains(event.target as Node) && (context.value.point || !context.value.anchor.contains(event.target as Node))) close(false)
 }
 function scroll(event: Event) { if (context.value && !host.value!.contains(event.target as Node)) close(false) }
 function dismiss() { close(false) }
@@ -79,7 +87,7 @@ function play() {
   if (target.track.mid === player.current?.mid) void player.toggle()
   else {
     if (target.sequential && player.shuffle) player.setShuffle(false)
-    void player.play(target.track, target.tracks)
+    void player.play(target.track, props.queue ? undefined : target.tracks)
   }
   close()
 }
@@ -122,7 +130,7 @@ defineExpose({ open, close })
       <button class="track-menu-item" role="menuitemcheckbox" :aria-checked="isLiked" :disabled="!online || library.likedState === 'loading' || library.mutationBusy" @pointerenter="hideSubmenu" @click="like"><Heart :size="17" :fill="isLiked ? 'currentColor' : 'none'"/><span>{{ isLiked ? '取消喜欢' : '我喜欢' }}</span></button>
       <button ref="addTrigger" class="track-menu-item" :class="{ expanded: submenu === 'playlists' }" role="menuitem" aria-haspopup="menu" :aria-expanded="submenu === 'playlists'" :disabled="!online" @pointerenter="showSubmenu('playlists')" @click="showSubmenu('playlists', true)"><Plus :size="17"/><span>添加到</span><ChevronLeft v-if="submenu === 'playlists' && opensLeft" class="track-menu-arrow" :size="14"/><ChevronRight v-else class="track-menu-arrow" :size="14"/></button>
       <button ref="downloadTrigger" class="track-menu-item" :class="{ expanded: submenu === 'download' }" role="menuitem" aria-haspopup="menu" :aria-expanded="submenu === 'download'" @pointerenter="showSubmenu('download')" @click="showSubmenu('download', true)"><Download :size="17"/><span>下载</span><ChevronLeft v-if="submenu === 'download' && opensLeft" class="track-menu-arrow" :size="14"/><ChevronRight v-else class="track-menu-arrow" :size="14"/></button>
-      <template v-if="library.view === 'playlist' && library.selected?.kind === 'created'"><div class="track-menu-separator" role="separator"></div><button class="track-menu-item destructive" role="menuitem" :disabled="!online || library.mutationBusy" @pointerenter="hideSubmenu" @click="mutate(library.selected.id, library.selected.name, false)"><Trash2 :size="17"/><span>从此歌单移除</span></button></template>
+      <template v-if="!queue && library.view === 'playlist' && library.selected?.kind === 'created'"><div class="track-menu-separator" role="separator"></div><button class="track-menu-item destructive" role="menuitem" :disabled="!online || library.mutationBusy" @pointerenter="hideSubmenu" @click="mutate(library.selected.id, library.selected.name, false)"><Trash2 :size="17"/><span>从此歌单移除</span></button></template>
     </div>
     <div v-if="submenu" ref="subPanel" class="track-context-menu track-context-submenu" role="menu" :aria-label="submenu === 'playlists' ? '添加到歌单' : '下载选项'" tabindex="-1" :style="submenuStyle">
       <template v-if="submenu === 'playlists'"><p v-if="library.libraryState === 'loading' && !targets.length" class="track-menu-empty" role="status">正在读取歌单</p><template v-else-if="library.libraryError"><p class="track-menu-error" role="alert">{{ library.libraryError }}</p><button class="track-menu-item" role="menuitem" @click="library.refresh">重新读取歌单</button></template><button v-for="playlist in targets" :key="playlist.id" class="track-menu-item" role="menuitem" :disabled="library.mutationBusy || !online" :title="playlist.name" @click="mutate(playlist.id, playlist.name, true)"><LoaderCircle v-if="library.mutationBusy && addingTo === playlist.id" :size="17" class="spinning"/><ListPlus v-else :size="17"/><span>{{ playlist.name }}</span></button><p v-if="!targets.length && library.libraryState === 'ready'" class="track-menu-empty">暂无自建歌单</p></template>

@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, nextTick, reactive, type App } from 'vue'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, setActivePinia, getActivePinia } from 'pinia'
 import type { Download, Library, Track, TrackMenuTarget } from '../src/types'
 const api = vi.hoisted(() => ({ mutatePlaylist: vi.fn(), download: vi.fn(), playlist: vi.fn(), library: vi.fn() }))
 vi.mock('../src/lib/api', () => ({ api, native: false, errorMessage: (cause: Error) => cause.message }))
 vi.mock('../src/stores/player', () => ({ usePlayerStore: () => player }))
 import TrackActions from '../src/components/TrackActions.vue'
+import TrackList from '../src/components/TrackList.vue'
 import { useLibraryStore } from '../src/stores/library'
 import { useDownloadsStore } from '../src/stores/downloads'
 const player = reactive({ current: null as Track | null, playing: false, play: vi.fn(), toggle: vi.fn(), enqueue: vi.fn() })
@@ -39,6 +40,23 @@ describe('non-modal song actions', () => {
     expect(document.querySelector('[role="menu"]')).toBeNull()
     expect(document.activeElement).toBe(anchor)
     expect(anchor.getAttribute('aria-expanded')).toBe('false')
+  })
+  it('opens at the right-click point and returns focus to the originating row', async () => {
+    const root = document.createElement('div'); document.body.append(root)
+    const tracks = [song('right-click')]
+    const list = createApp(TrackList, { tracks, playing: false, onActions: menu.open })
+    list.use(getActivePinia()!); list.mount(root)
+    try {
+      const row = root.querySelector<HTMLElement>('.track-row')!
+      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 212, clientY: 109 }))
+      await flush()
+      const panel = document.querySelector<HTMLElement>('[role="menu"]')!
+      expect([panel.style.left, panel.style.top]).toEqual(['212px', '109px'])
+      expect(row.getAttribute('aria-selected')).toBe('true')
+      button('播放').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flush()
+      expect(document.activeElement).toBe(row)
+    } finally { list.unmount() }
   })
   it('passes the selected song to play-next without starting playback', async () => {
     const track = song('chosen'); await open(track)

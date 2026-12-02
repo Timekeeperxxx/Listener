@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import type { ArtistDetail, ArtistRef, CatalogPage, Track } from '../src/types'
 const api = vi.hoisted(() => ({ catalogArtists: vi.fn(), catalogAlbums: vi.fn(), artistDetail: vi.fn(), artistSongs: vi.fn(), artistAlbums: vi.fn(), albumDetail: vi.fn(), catalogTrack: vi.fn() }))
-vi.mock('../src/lib/api', () => ({ api, errorMessage: (e: Error) => e.message }))
+vi.mock('../src/lib/api', () => ({ api, native: false, errorMessage: (e: Error) => e.message }))
+import { useLibraryStore } from '../src/stores/library'
 import { useCatalogStore } from '../src/stores/catalog'
 import { artistNames, resolveAlbum, resolveArtist } from '../src/lib/catalog'
 const ref: ArtistRef = { mid: 'qqartist', name: 'Outside Favorites', image: 'portrait.jpg' }
@@ -95,6 +96,31 @@ describe('QQ catalog independent of the personal library', () => {
     api.artistSongs.mockRejectedValueOnce(new Error('QQ unavailable'))
     await expect(catalog.completeArtistSongs()).rejects.toThrow('QQ unavailable')
     expect(catalog.songs.items).toEqual([song])
+  })
+  it('restores the artist tab, sort and already-loaded song pages when returning from another artist', async () => {
+    detail()
+    const library = useLibraryStore(), catalog = useCatalogStore()
+    library.showCatalog('artist', ref.mid)
+    await catalog.loadArtist(ref.mid)
+    catalog.artistTab = 'songs'
+    catalog.artistSongOrder = 'newest'
+    api.artistSongs.mockResolvedValueOnce(page([song], 2, 1))
+    await catalog.loadArtistSongs('newest')
+    const second = { ...song, mid: 'second' }
+    api.artistSongs.mockResolvedValueOnce(page([second], 2, 2))
+    await catalog.loadArtistSongs('newest')
+    library.showCatalog('artist', 'another')
+    await catalog.loadArtist('another')
+    expect(catalog.artistTab).toBe('overview')
+    library.backCatalog()
+    await catalog.loadArtist(library.artistMid)
+    expect(catalog.artistTab).toBe('songs')
+    expect(catalog.artistSongOrder).toBe('newest')
+    expect(catalog.newestSongs.items).toEqual([song, second])
+    expect(api.artistDetail).toHaveBeenCalledTimes(2)
+    catalog.reset()
+    expect(catalog.artistTab).toBe('overview')
+    expect(catalog.newestSongs.items).toEqual([])
   })
   it('does not let an old artist page append songs to a newly opened artist', async () => {
     detail(); const catalog = useCatalogStore(); await catalog.loadArtist(ref.mid)

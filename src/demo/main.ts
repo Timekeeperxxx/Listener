@@ -13,7 +13,6 @@ import type { ArtistRef, CatalogAlbum, Library, Playlist, SavedCatalog, Track } 
 import data from './data.json'
 import links from './catalog-links.json'
 import '../style.css'
-import '../redesign.css'
 
 // This separate HTML entry is an explicit UI demo. It never loads the desktop
 // entry, connects an account, requests QQ audio, or writes user data.
@@ -80,7 +79,8 @@ Object.assign(api, {
   lyricOffset: async (mid: string) => demoOffsets.get(mid) ?? 0,
   saveLyricOffset: async (mid: string, value: number) => { demoOffsets.set(mid, value); player.trackOffset = value },
   storageUsage: unavailable,
-  clearLyricCache: unavailable,
+  clearPlaybackCache: unavailable,
+  setCacheLimit: unavailable,
   checkUpdate: unavailable,
   installUpdate: unavailable,
   library: async () => libraryResult(),
@@ -139,6 +139,8 @@ function layoutLyrics(duration: number): LyricLine[] {
 function select(track: Track, items?: Track[], position = 0) {
   anchorTime = position * 1000; anchorWall = performance.now()
   player.current = track
+  player.consumeNext(track.mid, !!items)
+  if (items || player.nextMid === track.mid) player.nextMid = null
   if (items) player.queue = [...new Map(items.map(item => [item.mid, item])).values()]
   if (!player.queue.some(item => item.mid === track.mid)) player.queue = [...player.queue, track]
   player.time = anchorTime; player.duration = track.duration; player.sourceState = 'ready'; player.buffering = false; player.playbackError = ''; player.restored = false
@@ -150,17 +152,18 @@ player.pause = () => { anchorTime = readClock(); player.time = anchorTime; playe
 player.toggle = async () => { if (player.playing) player.pause(); else { anchorWall = performance.now(); player.playing = true } }
 player.seek = seconds => { anchorTime = Math.max(0, Math.min(seconds, player.duration)) * 1000; anchorWall = performance.now(); player.time = anchorTime; player.seekRevision++ }
 player.readLyricTime = () => Math.max(0, Math.round(readClock() + player.settings.lyricOffset))
-player.next = async () => {
-  const list = player.queue
-  if (!list.length) return
-  const pending = list.findIndex(track => track.mid === player.nextMid)
-  const index = pending >= 0 ? pending : player.shuffle ? Math.floor(Math.random() * list.length) : (player.currentIndex + 1) % list.length
-  player.nextMid = null
-  await player.play(list[index]!)
-}
+const advanceQueue = player.next
+player.next = (automatic = false) => advanceQueue(automatic, player.play)
 player.previous = async () => { if (readClock() > 3000) player.seek(0); else if (player.queue.length) await player.play(player.queue[(player.currentIndex - 1 + player.queue.length) % player.queue.length]!) }
 select(chosen, recent, 75)
-const clock = setInterval(() => { if (player.playing) { player.time = readClock(); if (player.time >= player.duration * 1000) void player.next() } }, 100)
+const clock = setInterval(() => {
+  if (!player.playing) return
+  player.time = readClock()
+  if (player.time < player.duration * 1000) return
+  if (player.sleepAfterTrack) { player.pause(); player.setSleepTimer(null) }
+  else if (player.repeat === 'one' && player.current) void player.play(player.current)
+  else void player.next(true)
+}, 100)
 window.addEventListener('pagehide', () => clearInterval(clock), { once: true })
 
 const route = new URLSearchParams(location.hash.slice(1))

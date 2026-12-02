@@ -88,6 +88,7 @@ export interface Library {
 }
 
 export interface PlaybackSource {
+  cacheTicket?: string
   url: string
   quality: string
   local?: boolean
@@ -109,14 +110,16 @@ export interface AppSettings {
   lyrics: LyricSettings
   smartMix: boolean
   preloadNext: boolean
+  autoplayRadio: boolean
   closeToTray: boolean
+  menubarLyrics: boolean
   shortcuts: ShortcutSettings
   cacheLimitMb: number
 }
 export interface LyricSettings { fontScale: number; lineHeight: number; showTranslation: boolean; showRomanization: boolean }
 export interface ShortcutSettings { enabled: boolean; toggle: string; next: string; previous: string; main: string }
 export interface SavedCatalog { artists: ArtistRef[]; albums: CatalogAlbum[] }
-export interface StorageUsage { cacheBytes: number; cacheCount: number; downloadBytes: number; downloadCount: number; databaseBytes: number }
+export interface StorageUsage { audioBytes: number; audioCount: number; cacheBytes: number; cacheCount: number; downloadBytes: number; downloadCount: number; databaseBytes: number }
 export interface UpdateInfo { version: string; currentVersion: string; notes: string }
 export interface DesktopStatus { shortcutError: string }
 
@@ -160,4 +163,4 @@ export type LoadState = 'idle' | 'loading' | 'ready' | 'error'
 export type HomeNavigation = 'recommend' | 'discover' | 'favorites'
 export type HomeCategory = 'songs' | 'albums' | 'artists' | 'playlists' | 'recent'
 
-export interface TrackMenuTarget { track: Track; tracks: Track[]; anchor: HTMLElement; sequential?: boolean }
+export interface TrackMenuTarget { track: Track; tracks: Track[]; anchor: HTMLElement; point?: { x: number; y: number }; sequential?: boolean }

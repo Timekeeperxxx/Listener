@@ -1,0 +1,34 @@
+.album-artwork { width: 100%; }
+
+.collection-play {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  display: grid;
+  place-items: center;
+  width: 33px;
+  height: 33px;
+  padding: 0;
+  border: 1px solid #ffffff60;
+  border-radius: 50%;
+  color: white;
+  background: #17191dc4;
+  backdrop-filter: blur(10px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .15s ease;
+}
+.record-card:hover .collection-play, .album-card:hover .collection-play,
+.record-card:focus-within .collection-play, .album-card:focus-within .collection-play,
+.collection-play[aria-busy="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+.collection-play[aria-busy="true"] { cursor: progress; }
+@media (hover: none) {
+  .collection-play { opacity: 1; pointer-events: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .collection-play { transition: none; }
+  .collection-play .spinning { animation: none; }
+}

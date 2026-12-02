@@ -8,7 +8,7 @@ watch(() => props.src, () => { failed.value = false })
 
 <template>
   <div class="cover-art" :class="{ 'cover-liked': liked }">
-    <img v-if="src && !failed" :src="src" :alt="alt" loading="lazy" draggable="false" @error="failed = true" />
+    <img v-if="src && !failed" :src="src" :alt="alt" loading="lazy" decoding="async" draggable="false" @error="failed = true" />
     <template v-else>
       <div class="cover-orb orb-one"></div><div class="cover-orb orb-two"></div><div class="cover-orb orb-three"></div>
       <Heart v-if="liked" class="cover-symbol" :stroke-width="1.2" />

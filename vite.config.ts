@@ -1,17 +1,19 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
 export default defineConfig({
   plugins: [vue()],
+  test: { include: ['tests/**/*.test.ts'] },
   css: { postcss: { plugins: [{
     postcssPlugin: 'listener-pointer-hover',
     Once(root, { AtRule }) {
-      const file = root.source?.input.file
-      if (!file?.match(/\/(?:src\/(?:style|redesign)\.css|@applemusic-like-lyrics\/core\/dist\/style\.css)$/)) return
       // WebKit can retain :hover after a tap. Keep keyboard and selected rules
       // outside this media query, even when they share a rule with :hover.
       const changes: (() => void)[] = []
       root.walkRules(/:hover\b/, rule => {
+        const file = rule.source?.input.file
+        if (!file || !/\/(?:src\/styles\/[^/]+\.css|@applemusic-like-lyrics\/core\/dist\/style\.css)$/.test(file)) return
         const selectors = rule.selectors
         const hover = selectors.filter(selector => /:hover\b/.test(selector))
         const other = selectors.filter(selector => !/:hover\b/.test(selector))

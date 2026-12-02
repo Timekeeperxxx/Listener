@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { ArrowUpRight, ChevronLeft, ChevronRight, Clock3, Download, Heart, ListMusic, LoaderCircle, Play, Plus, QrCode, RefreshCw, Search, Shuffle, SlidersHorizontal, X } from '@lucide/vue'
+import { ArrowUpRight, ChevronLeft, ChevronRight, Clock3, Download, Heart, ListMusic, LoaderCircle, Play, Plus, QrCode, RefreshCw, Search, Shuffle, ArrowUpDown, X } from '@lucide/vue'
 import { useLibraryStore } from '../stores/library'
 import { useCatalogStore } from '../stores/catalog'
 import { useSavedCatalogStore } from '../stores/saved-catalog'
@@ -17,7 +17,7 @@ import CatalogPager from './CatalogPager.vue'
 const props = defineProps<{ navigation: HomeNavigation; category: HomeCategory; keyword: string; busy: boolean }>()
 const emit = defineEmits<{
   'update:category': [category: HomeCategory]; browse: [category: HomeCategory]; search: [query: string]; downloads: []
-  playlist: [playlist: Playlist]; createPlaylist: []
+  playlist: [playlist: Playlist]; createPlaylist: []; clearFilter: []
   album: [mid: string]; artist: [mid: string]; trackArtist: [name: string, track: Track]; trackAlbum: [track: Track]
   play: [track: Track, tracks: Track[]]; shuffle: [tracks: Track[]]; playNext: [track: Track]; enqueue: [track: Track]; actions: [target: TrackMenuTarget]
 }>()
@@ -154,7 +154,7 @@ watch(category, value => { directoryQuery.value = value === 'artists' ? catalog.
 
 <template>
   <section class="home-view" :class="{ 'recommendation-home': navigation === 'recommend' }">
-    <div class="page-heading home-heading"><div><h1>{{ searching ? '搜索我的收藏' : navigation === 'recommend' ? '推荐' : navigation === 'discover' ? '发现' : '我的收藏' }}</h1><p v-if="navigation === 'favorites'">{{ searching ? `“${keyword}”` : `${likedPlaylist?.count ?? 0} 首歌曲 · ${saved.items.albums.length} 张专辑 · ${saved.items.artists.length} 位歌手` }}</p></div><div class="home-heading-actions"><button v-if="navigation === 'favorites'" class="icon-button" aria-label="下载与离线" @click="emit('downloads')"><Download :size="19"/></button><button v-if="library.profile" class="icon-button" aria-label="刷新当前页面" @click="refreshPage"><RefreshCw :size="16"/></button></div></div>
+    <div class="page-heading home-heading"><div><h1>{{ searching ? '筛选我的收藏' : navigation === 'recommend' ? '推荐' : navigation === 'discover' ? '发现' : '我的收藏' }}</h1><p v-if="navigation === 'favorites'">{{ searching ? `仅显示匹配“${keyword}”的收藏` : `${likedPlaylist?.count ?? 0} 首歌曲 · ${saved.items.albums.length} 张专辑 · ${saved.items.artists.length} 位歌手` }}</p></div><div class="home-heading-actions"><button v-if="searching" class="text-button" @click="emit('clearFilter')"><X :size="14" />清除筛选</button><button v-if="navigation === 'favorites'" class="icon-button" aria-label="下载与离线" @click="emit('downloads')"><Download :size="19"/></button><button v-if="library.profile" class="icon-button" aria-label="刷新当前页面" @click="refreshPage"><RefreshCw :size="16"/></button></div></div>
     <p v-for="warning in library.warnings" :key="warning" class="inline-warning" role="status">{{ warning }}</p>
     <section v-if="!library.profile" class="welcome-card"><QrCode :size="38"/><div><h2>登录 QQ 音乐</h2><button class="button primary" :disabled="library.sessionLoading || library.loginWaiting" @click="library.connect"><LoaderCircle v-if="library.sessionLoading" class="spinning" :size="16"/><QrCode v-else :size="16"/>{{ library.sessionLoading ? '正在连接账户' : '扫码登录' }}</button></div></section>
 
@@ -263,7 +263,7 @@ watch(category, value => { directoryQuery.value = value === 'artists' ? catalog.
           <div v-if="searching && likedTracks.length" class="section-heading"><h2>喜欢的歌曲<span class="section-count">{{ likedTracks.length }}</span></h2></div>
           <div v-if="library.favoriteError" class="inline-error" role="alert">{{ library.favoriteError }}<button class="text-button" @click="library.loadLiked(true)">重试</button></div>
           <div v-if="library.likedState === 'loading' && !library.likedTracks.length" class="empty-state" role="status"><LoaderCircle :size="24" class="spinning"/><p>正在读取喜欢的歌曲</p></div>
-          <template v-if="likedTracks.length"><div class="song-list-actions"><button class="button primary" @click="emit('play', likedTracks[0]!, likedTracks)"><Play :size="14" fill="currentColor"/>播放全部</button><button class="button secondary" @click="emit('shuffle', likedTracks)"><Shuffle :size="15"/>随机播放</button><small>{{ likedTracks.length }} 首歌曲</small><button v-if="!searching" class="icon-button favorite-sort" aria-label="反转歌曲顺序" :aria-pressed="reverse" @click="reverse = !reverse"><SlidersHorizontal :size="16"/></button></div><TrackList :tracks="likedTracks" :current-mid="player.current?.mid" :playing="player.playing" @play="track => emit('play', track, likedTracks)" @artist="(name, track) => emit('trackArtist', name, track)" @album="track => emit('trackAlbum', track)" @play-next="track => emit('playNext', track)" @enqueue="track => emit('enqueue', track)" @actions="target => emit('actions', target)"/></template>
+          <template v-if="likedTracks.length"><div class="song-list-actions"><button class="button primary" @click="emit('play', likedTracks[0]!, likedTracks)"><Play :size="14" fill="currentColor"/>播放全部</button><button class="button secondary" @click="emit('shuffle', likedTracks)"><Shuffle :size="15"/>随机播放</button><small>{{ likedTracks.length }} 首歌曲</small><button v-if="!searching" class="icon-button favorite-sort" :aria-label="reverse ? '恢复原始顺序' : '倒序显示歌曲'" :title="reverse ? '恢复原始顺序' : '倒序显示歌曲'" :aria-pressed="reverse" @click="reverse = !reverse"><ArrowUpDown :size="16"/></button></div><TrackList :tracks="likedTracks" :current-mid="player.current?.mid" :playing="player.playing" @play="track => emit('play', track, likedTracks)" @artist="(name, track) => emit('trackArtist', name, track)" @album="track => emit('trackAlbum', track)" @play-next="track => emit('playNext', track)" @enqueue="track => emit('enqueue', track)" @actions="target => emit('actions', target)"/></template>
           <div v-else-if="!searching && library.likedState === 'ready'" class="empty-state"><Heart :size="30"/><h3>还没有喜欢的歌曲</h3></div>
         </section>
         <section v-else-if="category === 'recent'" class="recent-tab" aria-label="最近播放记录">

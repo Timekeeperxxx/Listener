@@ -2,11 +2,11 @@
 import { computed, markRaw, onMounted, onUnmounted, ref, watch } from 'vue'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import {
-  Captions, Check, ChevronDown, Command, Download, HardDrive, LoaderCircle,
+  AudioLines, Captions, Check, ChevronDown, Command, Download, HardDrive, LoaderCircle,
   LogOut, Monitor, Moon, Palette, Play, QrCode, RefreshCw, RotateCcw, Sun, UserRound, X,
 } from '@lucide/vue'
 import { api, desktop, errorMessage } from '../lib/api'
-import { defaultSettings, type Appearance } from '../lib/preferences'
+import { audioQualities, defaultSettings, type Appearance } from '../lib/preferences'
 import { useLibraryStore } from '../stores/library'
 import { usePlayerStore } from '../stores/player'
 import type { ShortcutSettings, StorageUsage, UpdateInfo } from '../types'
@@ -46,13 +46,20 @@ const shortcutActions: { id: 'toggle' | 'next' | 'previous' | 'main'; name: stri
 function bytes(value: number) { return value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(1)} MB` : `${(value / 1024).toFixed(1)} KB` }
 function lyrics(values: Partial<typeof player.settings.lyrics>) { player.updateSettings({ lyrics: { ...player.settings.lyrics, ...values } }) }
 function setQuality(event: Event) { player.updateSettings({ audioQuality: (event.target as HTMLSelectElement).value as typeof player.settings.audioQuality }) }
-function setCacheLimit(event: Event) { player.updateSettings({ cacheLimitMb: Number((event.target as HTMLSelectElement).value) }) }
+function setCacheLimit(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const mb = Number(select.value)
+  select.value = String(player.settings.cacheLimitMb)
+  void changeStorage(owner => api.setCacheLimit(owner, mb), mb)
+}
 function sleep(event: Event) {
   const value = (event.target as HTMLSelectElement).value
   if (value !== 'active') player.setSleepTimer(value === 'off' ? null : value === 'track' ? 'track' : Number(value))
 }
 function resetGlobalOffset() { player.updateSettings({ lyricOffset: 0 }) }
 function resetTrackOffset() { if (player.current) void player.updateTrackOffset(0) }
+const shortcutsDirty = computed(() => shortcutDraft.value.enabled !== player.settings.shortcuts.enabled ||
+  shortcutActions.some(({ id }) => shortcutDraft.value[id] !== player.settings.shortcuts[id]))
 function resetShortcuts() { shortcutDraft.value = { ...defaultSettings().shortcuts }; shortcutSaved.value = false; shortcutError.value = '' }
 async function reconnect() {
   reconnecting.value = true
@@ -66,16 +73,34 @@ async function refresh() {
     catch (cause) { shortcutError.value = errorMessage(cause) }
   }
 }
+let usageRequest = 0
 async function loadStorage() {
+  const owner = library.profile?.uin
+  if (!owner) return
+  const request = ++usageRequest
   storageError.value = ''
-  try { storage.value = await api.storageUsage() }
-  catch (cause) { storageError.value = errorMessage(cause) }
+  try {
+    const usage = await api.storageUsage(owner)
+    if (usageRequest === request) storage.value = usage
+  } catch (cause) {
+    if (usageRequest === request) storageError.value = errorMessage(cause)
+  }
 }
-async function clearCache() {
-  clearing.value = true; storageError.value = ''
-  try { await api.clearLyricCache(); await loadStorage() }
-  catch (cause) { storageError.value = errorMessage(cause) }
-  finally { clearing.value = false }
+async function changeStorage(operation: (owner: string) => Promise<void>, limit?: number) {
+  const profile = library.profile
+  if (!profile || clearing.value) return
+  clearing.value = true
+  storageError.value = ''
+  try {
+    await operation(profile.uin)
+    if (profile !== library.profile) return
+    if (limit !== undefined) player.settings.cacheLimitMb = limit
+    await loadStorage()
+  } catch (cause) {
+    if (profile === library.profile) storageError.value = errorMessage(cause)
+  } finally {
+    if (profile === library.profile) clearing.value = false
+  }
 }
 function shortcutText(value: string) {
   return value.replaceAll('Control', '⌃').replaceAll('Alt', '⌥').replaceAll('Meta', '⌘').replaceAll('Super', '⌘').replaceAll('Shift', '⇧').replaceAll('Key', '').replaceAll('ArrowLeft', '←').replaceAll('ArrowRight', '→').replaceAll('+', ' ')
@@ -107,7 +132,12 @@ async function installUpdate() {
   catch (cause) { updateState.value = 'error'; updateError.value = errorMessage(cause) }
 }
 watch(tab, value => { if (value === 'storage' && library.profile) void loadStorage() })
-watch(() => library.profile?.uin, owner => { if (!owner) { storage.value = null; update.value = null } })
+watch(() => library.profile, profile => {
+  usageRequest++
+  storage.value = null; storageError.value = ''; clearing.value = false
+  if (!profile) update.value = null
+  if (profile && tab.value === 'storage') void loadStorage()
+}, { flush: 'sync' })
 onMounted(async () => { if (desktop) unlistenUpdate = await listen<{ received: number; total: number | null }>('update-progress', event => { received.value = event.payload.received; total.value = event.payload.total }) })
 onUnmounted(() => unlistenUpdate?.())
 defineExpose({ refresh })
@@ -188,7 +218,7 @@ defineExpose({ refresh })
           <div class="settings-group">
             <h3>声音</h3>
             <div class="settings-card">
-              <div class="settings-row"><div class="settings-row-copy"><strong>播放与下载音质</strong><p>优先播放已下载的本地版本；实际可用音质由 QQ 音乐决定。</p></div><label class="settings-select"><select :value="player.settings.audioQuality" aria-label="播放与下载音质" @change="setQuality"><option value="auto">自动 · MP3</option><option value="standard">128 kbps</option><option value="high">320 kbps</option><option value="lossless">无损 FLAC</option><option value="hires">Hi-Res FLAC</option></select><ChevronDown :size="14" /></label></div>
+              <div class="settings-row"><div class="settings-row-copy"><strong>播放与下载音质</strong><p>优先播放已下载的本地版本；实际可用音质由 QQ 音乐决定。</p></div><label class="settings-select"><select :value="player.settings.audioQuality" aria-label="播放与下载音质" @change="setQuality"><option v-for="quality in audioQualities" :key="quality.value" :value="quality.value">{{ quality.label }}</option></select><ChevronDown :size="14" /></label></div>
               <div class="settings-row"><div class="settings-row-copy"><strong>自动衔接</strong><p>按 QQ 音乐的切点交叉淡化，不改变播放速度。</p></div><button class="settings-switch" :class="{ on: player.settings.smartMix }" role="switch" :aria-checked="player.settings.smartMix" aria-label="自动衔接" @click="player.updateSettings({ smartMix: !player.settings.smartMix, preloadNext: true })"><span></span></button></div>
               <p v-if="player.settings.smartMix && player.mixState === 'idle'" class="settings-row-note">播放新歌曲后生效。</p>
               <p v-else-if="player.mixMode" class="settings-row-note" role="status">{{ player.mixMode }}中</p>
@@ -202,6 +232,10 @@ defineExpose({ refresh })
           <div class="settings-group">
             <h3>播放行为</h3>
             <div class="settings-card">
+              <div class="settings-row">
+                <div class="settings-row-copy"><strong>队列播完自动续播</strong><p>关闭循环时，播完最后一首后接着播放个性化推荐。</p></div>
+                <button class="settings-switch" :class="{ on: player.settings.autoplayRadio }" role="switch" :aria-checked="player.settings.autoplayRadio" aria-label="队列播完自动续播" @click="player.updateSettings({ autoplayRadio: !player.settings.autoplayRadio })"><span></span></button>
+              </div>
               <div class="settings-row"><div class="settings-row-copy"><strong>关闭窗口后继续播放</strong><p>通过菜单栏或 Dock 重新打开主窗口。</p></div><button class="settings-switch" :class="{ on: player.settings.closeToTray }" role="switch" :aria-checked="player.settings.closeToTray" aria-label="关闭窗口后继续播放" @click="player.updateSettings({ closeToTray: !player.settings.closeToTray })"><span></span></button></div>
               <div class="settings-row"><div class="settings-row-copy"><strong>定时停止</strong><p>{{ player.sleepAfterTrack ? '当前歌曲播完后停止' : player.sleepDeadline ? `剩余约 ${player.sleepRemaining} 分钟` : '到时自动暂停' }}</p></div><label class="settings-select"><select :value="player.sleepAfterTrack ? 'track' : player.sleepDeadline ? 'active' : 'off'" aria-label="定时停止" @change="sleep"><option value="off">关闭</option><option v-if="player.sleepDeadline" value="active">剩余 {{ player.sleepRemaining }} 分钟</option><option value="15">15 分钟</option><option value="30">30 分钟</option><option value="60">60 分钟</option><option value="120">120 分钟</option><option value="track">播完本首</option></select><ChevronDown :size="14" /></label></div>
             </div>
@@ -212,6 +246,12 @@ defineExpose({ refresh })
             <div class="settings-card">
               <div class="settings-row"><div class="settings-row-copy"><strong>迷你播放器</strong><p>置顶的小窗口，只同步当前歌曲和播放控制。</p></div><button class="button secondary settings-small-button" :disabled="!desktop" @click="emit('companion', 'mini')">打开</button></div>
               <div class="settings-row"><div class="settings-row-copy"><strong>桌面歌词</strong><p>置顶显示当前歌词，可拖动位置。</p></div><button class="button secondary settings-small-button" :disabled="!desktop" @click="emit('companion', 'desktop-lyrics')">打开</button></div>
+              <div class="settings-row">
+                <div class="settings-row-copy"><strong>菜单栏实时歌词</strong><p>播放时在 Mac 顶部菜单栏显示当前一句歌词。</p></div>
+                <button class="settings-switch" :class="{ on: player.settings.menubarLyrics }" role="switch"
+                  :aria-checked="player.settings.menubarLyrics" :disabled="!desktop" aria-label="菜单栏实时歌词"
+                  @click="player.updateSettings({ menubarLyrics: !player.settings.menubarLyrics })"><span></span></button>
+              </div>
               <div class="settings-row"><div class="settings-row-copy"><strong>下载与离线</strong><p>查看已下载歌曲和本机缓存。</p></div><button class="settings-link" @click="emit('downloads')">管理<Download :size="14" /></button></div>
             </div>
           </div>
@@ -253,7 +293,8 @@ defineExpose({ refresh })
           </div>
           <p class="settings-note">每个快捷键需要至少两个修饰键，且不能与其他快捷键重复。</p>
           <p v-if="shortcutError" class="settings-note error" role="alert">{{ shortcutError }}</p>
-          <p v-if="shortcutSaved" class="settings-note success" role="status">快捷键已保存</p>
+          <p v-if="shortcutsDirty" class="settings-note" role="status">有未保存修改</p>
+          <p v-else-if="shortcutSaved" class="settings-note success" role="status">快捷键已保存</p>
           <div class="settings-actions"><button class="button secondary" :disabled="!desktop || shortcutBusy" @click="resetShortcuts"><RotateCcw :size="14" />恢复默认</button><button class="button primary" :disabled="!desktop || shortcutBusy" @click="saveShortcuts"><LoaderCircle v-if="shortcutBusy" :size="15" class="spinning" />应用快捷键</button></div>
         </template>
 
@@ -261,6 +302,7 @@ defineExpose({ refresh })
           <template v-if="library.profile">
             <div v-if="storage" class="settings-storage-grid">
               <div class="settings-storage-card"><span class="settings-storage-icon"><Captions :size="17" /></span><strong>{{ bytes(storage.cacheBytes) }}</strong><span>歌词缓存 · {{ storage.cacheCount }} 首</span></div>
+              <div class="settings-storage-card"><span class="settings-storage-icon"><AudioLines :size="17" /></span><strong>{{ bytes(storage.audioBytes) }}</strong><span>音频缓存 · {{ storage.audioCount }} 首</span></div>
               <div class="settings-storage-card"><span class="settings-storage-icon"><Download :size="17" /></span><strong>{{ bytes(storage.downloadBytes) }}</strong><button class="settings-inline-link" @click="emit('downloads')">已下载 · {{ storage.downloadCount }} 首</button></div>
               <div class="settings-storage-card"><span class="settings-storage-icon"><HardDrive :size="17" /></span><strong>{{ bytes(storage.databaseBytes) }}</strong><span>本机资料文件</span></div>
             </div>
@@ -268,8 +310,8 @@ defineExpose({ refresh })
             <div class="settings-group">
               <h3>缓存</h3>
               <div class="settings-card">
-                <div class="settings-row"><div class="settings-row-copy"><strong>歌词缓存上限</strong><p>达到上限后优先清理较早的歌词。</p></div><label class="settings-select"><select :value="player.settings.cacheLimitMb" aria-label="歌词缓存上限" @change="setCacheLimit"><option v-for="size in [16,32,64,128,256,512]" :key="size" :value="size">{{ size }} MB</option></select><ChevronDown :size="14" /></label></div>
-                <div class="settings-row"><div class="settings-row-copy"><strong>清理歌词缓存</strong><p>不会移除下载的歌曲或账户收藏。</p></div><button class="button secondary settings-small-button" :disabled="clearing || !storage?.cacheCount" @click="clearCache"><LoaderCircle v-if="clearing" :size="15" class="spinning" />清理</button></div>
+                <div class="settings-row"><div class="settings-row-copy"><strong>播放缓存上限</strong><p>歌词与音频共用此上限，较久未播放的缓存音频会优先移除。</p></div><label class="settings-select"><select :value="player.settings.cacheLimitMb" :disabled="clearing || !library.profile" aria-label="播放缓存上限" @change="setCacheLimit"><option v-for="size in [16,32,64,128,256,512]" :key="size" :value="size">{{ size }} MB</option></select><ChevronDown :size="14" /></label></div>
+                <div class="settings-row"><div class="settings-row-copy"><strong>清理播放缓存</strong><p>清除当前账户的歌词与音频缓存，保留手动下载和收藏。</p></div><button class="button secondary settings-small-button" :disabled="clearing || !(storage?.cacheCount || storage?.audioCount)" @click="changeStorage(api.clearPlaybackCache)"><LoaderCircle v-if="clearing" :size="15" class="spinning" />清理</button></div>
               </div>
             </div>
           </template>

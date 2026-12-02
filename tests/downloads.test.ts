@@ -24,4 +24,10 @@ describe('download state reflects completed files',()=>{
   const store=useDownloadsStore();await store.start(track)
   expect(store.records).toEqual([record]);expect(store.jobs).toEqual([])
  })
+ it('keeps the download and exposes the deletion error',async()=>{
+  const store=useDownloadsStore();store.records=[record]
+  api.removeDownload.mockRejectedValue(new Error('文件正被占用'))
+  expect(await store.remove(track.mid)).toBe(false)
+  expect(store.records).toEqual([record]);expect(store.error).toBe('文件正被占用')
+ })
 })

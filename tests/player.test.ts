@@ -4,7 +4,7 @@ import { watch } from 'vue'
 import type { PlaybackSource, PlaybackState, RawLyrics, Track } from '../src/types'
 import type { ParsedLyrics } from '../src/lib/lyrics'
 
-const api = vi.hoisted(() => ({ source: vi.fn(), qqMixPlan: vi.fn(), lyrics: vi.fn(), record: vi.fn(), settings: vi.fn(), saveSettings: vi.fn(), playback: vi.fn(), savePlayback: vi.fn(), lyricOffset: vi.fn(), saveLyricOffset: vi.fn() }))
+const api = vi.hoisted(() => ({ source: vi.fn(), cacheStarted: vi.fn(), recommendationRadio: vi.fn(), qqMixPlan: vi.fn(), lyrics: vi.fn(), record: vi.fn(), settings: vi.fn(), saveSettings: vi.fn(), playback: vi.fn(), savePlayback: vi.fn(), lyricOffset: vi.fn(), saveLyricOffset: vi.fn() }))
 vi.mock('../src/lib/api', () => ({ api, native: true, errorMessage: (e: { message: string }) => e.message }))
 const parseInWorker = vi.hoisted(() => vi.fn())
 vi.mock('../src/lib/lyric-client', () => ({ parseInWorker }))
@@ -37,8 +37,9 @@ const parsedLyrics: ParsedLyrics = { lines: [{ startTime: 40000, endTime: 50000,
 }], mode: 'line', warnings: [] }
 function deferred<T>() {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>(r => { resolve = r })
-  return { promise, resolve }
+  let reject!: (error: Error) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
 }
 const savedPlayback = (): PlaybackState => ({
   queue: [track(1), track(2), track(3)], currentMid: 'mid2', nextMid: 'mid3',
@@ -59,10 +60,27 @@ describe('playback request ownership', () => {
     parseInWorker.mockResolvedValue(parsedLyrics)
     api.lyricOffset.mockResolvedValue(0)
     api.saveLyricOffset.mockResolvedValue(undefined)
+    api.cacheStarted.mockResolvedValue(undefined)
     api.record.mockResolvedValue(undefined)
     api.playback.mockResolvedValue(null)
     api.savePlayback.mockResolvedValue(undefined)
     api.saveSettings.mockResolvedValue(undefined)
+  })
+  it('expires ordinary queue feedback while preserving a real error', async () => {
+    vi.useFakeTimers()
+    try {
+      const { usePlayerStore } = await import('../src/stores/player')
+      const player = usePlayerStore()
+      player.noticeError = '数据库不可写'
+      player.enqueue(track(1))
+      expect(player.statusNotice).toContain('已加入播放队列')
+      expect(player.notice).toBe('数据库不可写')
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(player.statusNotice).toBe('')
+      expect(player.notice).toBe('数据库不可写')
+      player.reset()
+      expect(player.notice).toBe('')
+    } finally { vi.useRealTimers() }
   })
   it('a slow earlier source cannot replace the song selected later', async () => {
     const { usePlayerStore } = await import('../src/stores/player')
@@ -170,6 +188,56 @@ describe('playback request ownership', () => {
     expect(player.nextMid).toBeNull()
   })
 
+  it('appends a selection once and plays a batch of next songs in order even in shuffle', async () => {
+    const { usePlayerStore } = await import('../src/stores/player')
+    const player = usePlayerStore()
+    await player.play(track(1), [track(1), track(2), track(3)])
+    player.enqueueMany([track(2), track(4), track(4), track(5)], false)
+    expect(player.queue.map(t => t.id)).toEqual([1, 2, 3, 4, 5])
+    player.setShuffle(true)
+    player.enqueueMany([track(1), track(4), track(3), track(3)], true)
+    expect(player.queue.map(t => t.id)).toEqual([1, 4, 3, 2, 5])
+    expect(player.nextMid).toBe('mid4')
+    await player.next()
+    expect(player.current?.mid).toBe('mid4')
+    expect(player.nextMid).toBe('mid3')
+    await player.next()
+    expect(player.current?.mid).toBe('mid3')
+    expect(player.nextMid).toBeNull()
+  })
+
+  it('submits a cache ticket only on first playing, and exposes disk errors without stopping audio', async () => {
+    const { usePlayerStore } = await import('../src/stores/player')
+    const player = usePlayerStore()
+    api.source.mockResolvedValue({ quality: '320 kbps', url: 'https://example.test/a.mp3', cacheTicket: 't1' })
+    const pending = deferred<void>()
+    api.cacheStarted.mockReturnValue(pending.promise)
+    const audio = TestAudio.latest
+    const playing = vi.spyOn(audio, 'play').mockResolvedValue(undefined)
+    await player.play(track(1))
+    expect(api.cacheStarted).not.toHaveBeenCalled()
+    playing.mockRestore()
+    audio.dispatchEvent(new Event('playing'))
+    audio.dispatchEvent(new Event('playing'))
+    expect(api.cacheStarted).toHaveBeenCalledExactlyOnceWith('t1')
+    pending.reject(new Error('磁盘已满'))
+    await Promise.resolve()
+    expect(player.noticeError).toContain('磁盘已满')
+    expect(player.playing).toBe(true)
+    expect(player.playbackError).toBe('')
+  })
+
+  it('keeps playback from the LRU cache independent of manual download removal', async () => {
+    const { usePlayerStore } = await import('../src/stores/player')
+    const player = usePlayerStore()
+    api.source.mockResolvedValue({ quality: '320 kbps · 缓存', url: 'asset://cache/a.mp3', local: true })
+    await player.play(track(1))
+    expect(player.cachedSource).toBe(true)
+    player.releaseDownload('mid1')
+    expect(player.playing).toBe(true)
+    expect(api.cacheStarted).not.toHaveBeenCalled()
+  })
+
   it('editing and clearing the queue preserves the current audio and progress', async () => {
     const { usePlayerStore } = await import('../src/stores/player')
     const player = usePlayerStore()
@@ -188,6 +256,21 @@ describe('playback request ownership', () => {
     expect(player.time).toBe(37000)
     expect(player.playing).toBe(true)
     expect(api.source.mock.calls.filter(([song]) => song.mid === 'mid1')).toHaveLength(1)
+  })
+
+  it('moves a queue row across several songs with one account-bound save', async () => {
+    const { usePlayerStore } = await import('../src/stores/player')
+    const saved = savedPlayback()
+    api.playback.mockResolvedValue(saved)
+    const player = usePlayerStore()
+    await player.restorePlayback('owner')
+    player.moveInQueue('mid3', -2)
+    await Promise.resolve()
+    expect(player.queue.map(track => track.id)).toEqual([3, 1, 2])
+    expect(player.current?.mid).toBe('mid2')
+    expect(api.savePlayback).toHaveBeenCalledExactlyOnceWith('owner', {
+      ...saved, queue: player.queue, nextMid: null,
+    })
   })
 
   it('removing a requested next song cannot leave a dangling next selection', async () => {
@@ -448,6 +531,83 @@ describe('playback request ownership', () => {
     expect(api.source).toHaveBeenCalledTimes(1)
   })
 
+  it('continues a naturally completed queue with one deduplicated radio batch and persists the result', async () => {
+    const { usePlayerStore } = await import('../src/stores/player')
+    const player = usePlayerStore()
+    await player.restorePlayback('owner')
+    player.settings.autoplayRadio = true
+    player.setShuffle(true)
+    await player.play(track(2), [track(1), track(2)])
+    const response = deferred<Track[]>()
+    api.recommendationRadio.mockReturnValue(response.promise)
+    const audio = TestAudio.latest
+    audio.dispatchEvent(new Event('ended'))
+    audio.dispatchEvent(new Event('ended'))
+    expect(api.recommendationRadio).toHaveBeenCalledTimes(1)
+    response.resolve([track(2), track(3), track(3), track(1), track(4)])
+    await vi.waitFor(() => expect(player.playing && player.current?.id === 3).toBe(true))
+    expect(player.queue.map(t => t.id)).toEqual([1, 2, 3, 4])
+    await player.flushPlayback()
+    expect(api.savePlayback).toHaveBeenLastCalledWith('owner', expect.objectContaining({
+      currentMid: 'mid3', queue: [track(1), track(2), track(3), track(4)],
+    }))
+  })
+
+  it('respects manual next, repeat, the sleep timer and the default-off preference', async () => {
+    const { usePlayerStore } = await import('../src/stores/player')
+    const player = usePlayerStore()
+    await player.play(track(1), [track(1)])
+    TestAudio.latest.dispatchEvent(new Event('ended'))
+    expect(player.playing).toBe(false)
+    player.settings.autoplayRadio = true
+    await player.next()
+    player.cycleRepeat()
+    TestAudio.latest.dispatchEvent(new Event('ended'))
+    await vi.waitFor(() => expect(player.playing).toBe(true))
+    player.repeat = 'off'
+    player.setSleepTimer('track')
+    TestAudio.latest.dispatchEvent(new Event('ended'))
+    expect(player.sleepAfterTrack).toBe(false)
+    expect(player.playing).toBe(false)
+    expect(api.recommendationRadio).not.toHaveBeenCalled()
+  })
+
+  it('keeps the ended queue stopped and reports the real recommendation error or absence of new songs', async () => {
+    const { usePlayerStore } = await import('../src/stores/player')
+    const player = usePlayerStore()
+    player.settings.autoplayRadio = true
+    await player.play(track(1), [track(1)])
+    api.recommendationRadio.mockRejectedValueOnce(new Error('推荐服务拒绝访问'))
+    TestAudio.latest.dispatchEvent(new Event('ended'))
+    await vi.waitFor(() => expect(player.noticeError).toContain('推荐服务拒绝访问'))
+    expect(player.playing).toBe(false)
+    await player.play(track(1))
+    api.recommendationRadio.mockResolvedValueOnce([track(1)])
+    TestAudio.latest.dispatchEvent(new Event('ended'))
+    await vi.waitFor(() => expect(player.noticeError).toContain('没有队列以外的新歌曲'))
+    expect(player.queue.map(t => t.id)).toEqual([1])
+    expect(player.playing).toBe(false)
+  })
+
+  it.each(['pause', 'queue edit', 'account switch', 'switch off and on'])('discards pending radio after %s', async action => {
+    const { usePlayerStore } = await import('../src/stores/player')
+    const player = usePlayerStore()
+    player.settings.autoplayRadio = true
+    await player.play(track(1), [track(1)])
+    const response = deferred<Track[]>()
+    api.recommendationRadio.mockReturnValue(response.promise)
+    const pending = player.next(true)
+    if (action === 'pause') player.pause()
+    else if (action === 'queue edit') player.enqueue(track(2))
+    else if (action === 'account switch') await player.restorePlayback('other')
+    else { player.settings.autoplayRadio = false; player.settings.autoplayRadio = true }
+    response.resolve([track(3)])
+    await pending
+    expect(player.queue.some(t => t.id === 3)).toBe(false)
+    expect(player.playing).toBe(false)
+    expect(player.noticeError).toBe('')
+  })
+
   it('preloads the next song early and reuses its media when switching', async () => {
     const { usePlayerStore } = await import('../src/stores/player')
     const player = usePlayerStore()
@@ -471,6 +631,60 @@ describe('playback request ownership', () => {
     expect(TestAudio.instances).toHaveLength(2)
     expect(active.src).toBe('')
     player.reset()
+  })
+
+  it('discards the old preload and waits for the new quality to save before requesting the next source', async () => {
+    const { usePlayerStore } = await import('../src/stores/player')
+    const player = usePlayerStore()
+    await player.play(track(1), [track(1), track(2)])
+    TestAudio.latest.dispatchEvent(new Event('timeupdate'))
+    await vi.waitFor(() => expect(player.preloadState).toBe('ready'))
+    api.source.mockClear()
+    const write = deferred<void>()
+    api.saveSettings.mockReturnValueOnce(write.promise)
+    player.updateSettings({ audioQuality: 'lossless' })
+    expect(player.preloadState).toBe('idle')
+    const next = player.next()
+    await vi.waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ audioQuality: 'lossless' })))
+    expect(api.source).not.toHaveBeenCalled()
+    api.source.mockResolvedValueOnce({ url: 'https://example.test/audio.flac', quality: '无损 FLAC' })
+    write.resolve()
+    await next
+    expect(api.source).toHaveBeenCalledExactlyOnceWith(track(2))
+    expect(player.quality).toBe('无损 FLAC')
+    player.reset()
+  })
+
+  it('reports a failed quality save and retries it on the next explicit playback attempt', async () => {
+    const { usePlayerStore } = await import('../src/stores/player')
+    const player = usePlayerStore()
+    api.saveSettings.mockRejectedValueOnce(new Error('数据库不可写'))
+    player.updateSettings({ audioQuality: 'standard' })
+    await player.play(track(1))
+    expect(player.playbackError).toContain('数据库不可写')
+    expect(player.noticeError).toContain('设置保存失败')
+    expect(api.source).not.toHaveBeenCalled()
+    await player.toggle()
+    expect(api.saveSettings).toHaveBeenCalledTimes(2)
+    expect(api.source).toHaveBeenCalledExactlyOnceWith(track(1))
+    expect(player.playing).toBe(true)
+    player.reset()
+  })
+
+  it('does not dispatch a waiting source request after the account changes', async () => {
+    const { usePlayerStore } = await import('../src/stores/player')
+    const player = usePlayerStore()
+    const write = deferred<void>()
+    api.saveSettings.mockReturnValueOnce(write.promise)
+    player.updateSettings({ audioQuality: 'hires' })
+    const play = player.play(track(1))
+    await vi.waitFor(() => expect(api.saveSettings).toHaveBeenCalledOnce())
+    player.reset()
+    write.resolve()
+    await play
+    expect(api.source).not.toHaveBeenCalled()
+    expect(player.current).toBeNull()
+    expect(player.playbackError).toBe('')
   })
 
   it('invalidates an old preload after play-next changes or account reset', async () => {

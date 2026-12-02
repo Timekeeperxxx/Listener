@@ -200,11 +200,14 @@ onMounted(() => {
     renderer.calcLayout(LayoutReason.ConfigChange)
   }, { immediate: true, flush: 'post' })
   renderer.addEventListener('line-click', lineClick)
-  watch(() => props.lines, lines => {
+  let renderedLines: LyricLine[] | undefined
+  watch(() => props.active ? props.lines : null, lines => {
+    if (!lines || renderedLines === lines) return
+    renderedLines = lines
     finishBrowsing()
     renderer.setLyricLines(lines, props.readTime())
   }, { immediate: true })
-  watch(() => props.playing, playing => {
+  watch(() => props.active && props.playing, playing => {
     if (playing) renderer.resume()
     else renderer.pause()
     if (!playing) cancelReturn()
@@ -215,7 +218,7 @@ onMounted(() => {
     renderer.setEnableScale(!reduced)
     renderer.setEnableBlur(!reduced)
   }, { immediate: true })
-  watch(() => props.seekRevision, () => syncTo(props.readTime()))
+  watch(() => props.seekRevision, () => { if (props.active) syncTo(props.readTime()) })
   watch(() => props.active, (active, _previous, cleanup) => {
     if (!active) {
       if (browsing.value) {

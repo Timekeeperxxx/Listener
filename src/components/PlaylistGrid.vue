@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUpRight } from '@lucide/vue'
+import CollectionPlayButton from './CollectionPlayButton.vue'
 import CoverArt from './CoverArt.vue'
 import PlaylistFavoriteButton from './PlaylistFavoriteButton.vue'
 import type { Playlist } from '../types'
@@ -14,8 +14,8 @@ const playCount = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumF
       <div class="record-artwork">
         <button class="record-sleeve" :aria-label="`查看歌单 ${playlist.name}`" @click="$emit('open', playlist)">
           <CoverArt :src="playlist.cover" :liked="playlist.kind === 'liked'"/>
-          <span class="card-arrow"><ArrowUpRight :size="19"/></span>
         </button>
+        <CollectionPlayButton kind="playlist" :id="playlist.id" :name="playlist.name" />
         <PlaylistFavoriteButton :playlist="playlist" icon-only/>
       </div>
       <div class="record-caption">

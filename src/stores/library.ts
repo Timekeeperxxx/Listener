@@ -1,11 +1,15 @@
+import { useCatalogStore } from './catalog'
+import { writePlaylistTracks } from '../lib/playlist-writes'
+import { createQueuePlaylistSave } from './queue-playlist'
 import { defineStore } from 'pinia'
-import { ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { api, native, errorMessage } from '../lib/api'
-import type { LoadState, LoginQr, Playlist, PlaylistMutation, Profile, Track } from '../types'
+import type { Library, LoadState, LoginQr, Playlist, PlaylistMutation, Profile, Track } from '../types'
 
 type LoginKind = 'qq' | 'wx' | 'mobile'
 
 export const useLibraryStore = defineStore('library', () => {
+  const catalog = useCatalogStore()
   const profile = shallowRef<Profile | null>(null)
   const playlists = shallowRef<Playlist[]>([])
   const tracks = shallowRef<Track[]>([])
@@ -16,23 +20,52 @@ export const useLibraryStore = defineStore('library', () => {
   const view = ref<'library' | 'playlist' | 'search' | 'downloads' | 'artists' | 'albums' | 'artist' | 'album'>('library')
   const artistMid = ref('')
   const albumId = ref('')
-  const catalogTrail: { view: typeof view.value; artist: string; album: string }[] = []
+  let playlistRevision = 0
+  function currentRoute() {
+    const page = view.value === 'playlist' && state.value === 'ready' ? {
+      tracks: tracks.value, total: total.value, offset: offset.value, hasMore: hasMore.value, revision: playlistRevision,
+    } : null
+    const artistPage = view.value === 'artist' ? catalog.captureArtist(artistMid.value) : null
+    return { artistPage, page, view: view.value, artist: artistMid.value, album: albumId.value, playlist: selected.value, query: query.value }
+  }
+  const catalogTrail = shallowRef<ReturnType<typeof currentRoute>[]>([])
+  const previousRoute = computed(() => catalogTrail.value.at(-1))
+  function rememberRoute() {
+    catalogTrail.value = [...catalogTrail.value, currentRoute()]
+  }
   function showCatalog(target: 'artists' | 'albums' | 'artist' | 'album', id = '') {
     if (view.value === target && (target === 'artist' ? artistMid.value === id : target === 'album' ? albumId.value === id : true)) return
+    rememberRoute()
     navigation++
     loadingMore.value = false
-    catalogTrail.push({ view: view.value, artist: artistMid.value, album: albumId.value })
     view.value = target
     if (target === 'artist') artistMid.value = id
     if (target === 'album') albumId.value = id
-    error.value = ''
   }
   function backCatalog() {
+    const previous = previousRoute.value
+    catalogTrail.value = catalogTrail.value.slice(0, -1)
     navigation++
-    const previous = catalogTrail.pop()
-    view.value = previous ? previous.view : 'library'
-    artistMid.value = previous ? previous.artist : ''
-    albumId.value = previous ? previous.album : ''
+    loadingMore.value = false
+    view.value = previous?.view ?? 'library'
+    artistMid.value = previous?.artist ?? ''
+    if (previous?.artistPage) catalog.restoreArtist(previous.artistPage)
+    albumId.value = previous?.album ?? ''
+    query.value = previous?.query ?? ''
+    if (previous?.view !== 'playlist' || !previous.playlist) return
+    if (selected.value?.id === previous.playlist.id && state.value !== 'loading' &&
+        (!previous.page || previous.page.revision === playlistRevision)) return
+    if (previous.page && previous.page.revision === playlistRevision) {
+      selected.value = previous.playlist
+      tracks.value = previous.page.tracks
+      total.value = previous.page.total
+      offset.value = previous.page.offset
+      hasMore.value = previous.page.hasMore
+      state.value = 'ready'
+      error.value = ''
+    } else {
+      void loadPlaylist(previous.playlist)
+    }
   }
   const loginKind = ref<LoginKind>('qq')
   const mutationBusy = ref(false)
@@ -68,6 +101,25 @@ export const useLibraryStore = defineStore('library', () => {
   let loginTimer: ReturnType<typeof setTimeout> | undefined
   let likedRequest: Promise<void> | null = null
   let likedVersion = 0
+
+  function applyMutationResult(result: Library) {
+    libraryRequest++
+    playlistRevision++
+    playlists.value = result.playlists
+    warnings.value = result.warnings
+    libraryState.value = 'ready'
+    libraryError.value = ''
+  }
+  const queueSave = createQueuePlaylistSave(profile, mutationBusy, applyMutationResult)
+
+  async function saveQueueAsPlaylist(name: string, queue: Track[]) {
+    const owner = profile.value
+    const id = await queueSave.save(name, queue)
+    if (id && owner === profile.value && view.value === 'playlist' && selected.value?.id === id) {
+      const updated = playlists.value.find(item => item.id === id)
+      if (updated) await loadPlaylist(updated)
+    }
+  }
 
   async function initialize() {
     if (!native) return
@@ -106,7 +158,8 @@ export const useLibraryStore = defineStore('library', () => {
     tracks.value = []
     artistMid.value = ''
     albumId.value = ''
-    catalogTrail.length = 0
+    catalogTrail.value = []
+    query.value = ''
     recentTracks.value = []
     recentState.value = 'idle'
     recentError.value = ''
@@ -141,6 +194,7 @@ export const useLibraryStore = defineStore('library', () => {
   }
 
   async function connect() {
+    queueSave.reset()
     const attempt = ++loginAttempt
     clearTimeout(loginTimer)
     loginError.value = ''
@@ -196,6 +250,7 @@ export const useLibraryStore = defineStore('library', () => {
   }
 
   async function logout() {
+    queueSave.reset()
     loginAttempt++
     clearTimeout(loginTimer)
     await api.logout()
@@ -208,8 +263,8 @@ export const useLibraryStore = defineStore('library', () => {
     loginQr.value = null
   }
 
-  function showLibrary() { navigation++; catalogTrail.length = 0; view.value = 'library'; error.value = '' }
-  function showDownloads() { navigation++; view.value = 'downloads'; error.value = '' }
+  function showLibrary() { navigation++; catalogTrail.value = []; view.value = 'library'; error.value = '' }
+  function showDownloads() { if (view.value !== 'downloads') rememberRoute(); navigation++; view.value = 'downloads'; error.value = '' }
   function setLoginKind(kind: LoginKind) { loginKind.value = kind; if (loginOpen.value) void connect() }
 
   function loadLiked(force = false): Promise<void> {
@@ -280,11 +335,7 @@ export const useLibraryStore = defineStore('library', () => {
     try {
       const result = await api.mutatePlaylist(action, id, name, track)
       if (generation !== accountGeneration) return false
-      libraryRequest++
-      playlists.value = result.playlists
-      warnings.value = result.warnings
-      libraryState.value = 'ready'
-      libraryError.value = ''
+      applyMutationResult(result)
       if (action === 'collect' || action === 'uncollect') return true
       if (id === 'liked' && track) {
         likedVersion++
@@ -320,6 +371,35 @@ export const useLibraryStore = defineStore('library', () => {
     } finally { if (generation === accountGeneration) mutationBusy.value = false }
   }
 
+  async function changePlaylistTracks(action: 'add' | 'remove', id: string, tracks: Track[], progress: (track: Track, reason?: string) => void) {
+    const owner = profile.value
+    if (!owner || owner.offline || loginOpen.value) throw new Error('请先连接 QQ 音乐账户。')
+    if (mutationBusy.value) throw new Error('另一项歌单操作正在进行。')
+    if (!playlists.value.some(item => item.kind === 'created' && item.id === id)) throw new Error('请选择当前账户的自建歌单。')
+    const generation = accountGeneration, attempt = loginAttempt
+    const current = () => generation === accountGeneration && attempt === loginAttempt && profile.value === owner
+    mutationBusy.value = true
+    try {
+      // QQ prepends new songs. Keep the visible selection order in the target playlist.
+      const ordered = action === 'add' ? [...tracks].reverse() : tracks
+      for await (const write of writePlaylistTracks(action, id, ordered, owner.uin, current)) {
+        if (!current()) return
+        if ('library' in write) {
+          applyMutationResult(write.library)
+          progress(write.track)
+        } else {
+          progress(write.track, write.reason)
+        }
+      }
+      if (current() && view.value === 'playlist' && selected.value?.id === id) {
+        const updated = playlists.value.find(item => item.id === id)
+        if (updated) await loadPlaylist(updated)
+      }
+    } finally {
+      if (generation === accountGeneration) mutationBusy.value = false
+    }
+  }
+
   async function loadRecent() {
     const request = ++recentRequest
     recentState.value = 'loading'
@@ -336,7 +416,12 @@ export const useLibraryStore = defineStore('library', () => {
     }
   }
 
-  async function openPlaylist(playlist: Playlist) {
+  function openPlaylist(playlist: Playlist) {
+    if (view.value !== 'playlist' || selected.value?.id !== playlist.id) rememberRoute()
+    return loadPlaylist(playlist)
+  }
+
+  async function loadPlaylist(playlist: Playlist) {
     const request = ++navigation
     view.value = 'playlist'
     selected.value = playlist
@@ -401,6 +486,8 @@ export const useLibraryStore = defineStore('library', () => {
   }
 
   function search(keyword: string) {
+    if (view.value !== 'search') rememberRoute()
+    selected.value = null
     navigation++
     view.value = 'search'
     query.value = keyword.trim()
@@ -412,7 +499,8 @@ export const useLibraryStore = defineStore('library', () => {
   return { profile, playlists, tracks, recentTracks, recentState, recentError, selected, view, state, libraryState, sessionLoading, error,
     libraryError, warnings, loginError, loginWaiting, loginOpen, loginQr, loginStatus, total, hasMore, loadingMore, query,
     loginKind, setLoginKind, mutationBusy, mutationError, likedMids, likedTracks, likedState, likingMid, favoriteError, loadLiked, toggleLike, mutate,
+    queueSaveReport: queueSave.report, saveQueueAsPlaylist, changePlaylistTracks,
     playlistFavoriteError, hasPlaylistFavorite, togglePlaylistFavorite,
-    artistMid, albumId, showCatalog, backCatalog,
+    artistMid, albumId, previousRoute, showCatalog, backCatalog,
     initialize, refresh, connect, cancelLogin, logout, showLibrary, showDownloads, loadRecent, openPlaylist, loadMore, completePlaylist, search }
 })

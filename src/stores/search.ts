@@ -37,6 +37,9 @@ export const useSearchStore = defineStore('search', () => {
       state.value = 'ready'
     } catch (cause) { if (version === request) { error.value = errorMessage(cause); state.value = 'error' } }
   }
+  function enter(query: string) {
+    if (keyword.value !== query || state.value === 'idle') return search(query)
+  }
   function reset() { accountGeneration++; request++; historyRequest++; results.value = empty(); history.value = []; keyword.value = ''; kind.value = 'songs'; error.value = ''; historyError.value = ''; state.value = 'idle' }
-  return { keyword, kind, state, error, results, history, historyError, loadHistory, clearHistory, search, reset }
+  return { keyword, kind, state, error, results, history, historyError, loadHistory, clearHistory, search, enter, reset }
 })
