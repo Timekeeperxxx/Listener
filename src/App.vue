@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import { AudioLines, Check, ChevronDown, ChevronLeft, LoaderCircle, Music2, Play,
+import { AudioLines, Check, ChevronDown, ChevronLeft, Clock3, Compass, Download, Heart, House, Library, LoaderCircle, Music2, Play, Plus,
   QrCode, RefreshCw, Search, Shuffle, SlidersHorizontal, Sun, Moon, X } from '@lucide/vue'
 import QueueDrawer from './components/QueueDrawer.vue'
 import TrackBatchBar from './components/TrackBatchBar.vue'
@@ -50,8 +50,6 @@ const savedCatalog = useSavedCatalogStore()
 const discovery = useDiscoveryStore()
 const homeNavigation = ref<HomeNavigation>('recommend')
 const homeCategory = ref<HomeCategory>('albums')
-const navItems: { id: HomeNavigation; label: string }[] = [{ id: 'recommend', label: '推荐' }, { id: 'discover', label: '发现' }, { id: 'favorites', label: '我的收藏' }]
-const navIndex = computed(() => navItems.findIndex(item => item.id === homeNavigation.value))
 const savedAppearance = localStorage.getItem('listener.appearance')
 const appearance = ref<Appearance>(savedAppearance === 'light' || savedAppearance === 'dark' ? savedAppearance : 'system')
 const systemAppearance = window.matchMedia('(prefers-color-scheme: dark)')
@@ -60,7 +58,6 @@ const theme = computed(() => appearance.value === 'system' ? (systemDark.value ?
 function updateSystemAppearance(event: MediaQueryListEvent) { systemDark.value = event.matches }
 function toggleTheme() { appearance.value = theme.value === 'light' ? 'dark' : 'light' }
 watch(appearance, value => localStorage.setItem('listener.appearance', value))
-function navPointer(event: PointerEvent) { const element = event.currentTarget as HTMLElement; element.style.setProperty('--pointer-x', `${event.clientX - element.getBoundingClientRect().left}px`) }
 const playlistDialog = ref<InstanceType<typeof PlaylistDialog>>()
 const trackActions = ref<InstanceType<typeof TrackActions>>()
 const trackFilter = ref('')
@@ -97,7 +94,6 @@ const commands = computed(() => paletteCommands({
 const lyricsOpened = ref(false)
 const loginDialog = ref<HTMLDialogElement>()
 const busyAll = ref(false)
-const playlistFilter = ref<'all' | 'created' | 'collected'>('all')
 const showTranslation = computed({ get: () => player.settings.lyrics.showTranslation, set: value => player.updateSettings({ lyrics: { ...player.settings.lyrics, showTranslation: value } }) })
 const showRomanization = computed({ get: () => player.settings.lyrics.showRomanization, set: value => player.updateSettings({ lyrics: { ...player.settings.lyrics, showRomanization: value } }) })
 const uiError = ref('')
@@ -107,7 +103,7 @@ let unlistenClose: UnlistenFn | undefined
 let visibilityVersion = 0
 
 const likedPlaylist = computed(() => library.playlists.find(p => p.kind === 'liked'))
-const visiblePlaylists = computed(() => playlistFilter.value === 'all' ? library.playlists : library.playlists.filter(p => p.kind === playlistFilter.value))
+const sidebarPlaylists = computed(() => library.playlists.filter(p => p.kind === 'created' || p.kind === 'collected'))
 const catalogView = computed(() => ['artists', 'albums', 'artist', 'album'].includes(library.view))
 function openCatalog(view: 'artists' | 'albums' | 'artist' | 'album', id = '') { if (view === 'artists' || view === 'albums') { browse(view); return }; setScene('library'); library.showCatalog(view, id) }
 function viewKey() {
@@ -123,7 +119,10 @@ const backLabel = computed(() => {
   if (previous?.view === 'playlist') return previous.playlist?.name || '歌单'
   if (previous?.view === 'search') return previous.query ? `“${previous.query}”的搜索结果` : '搜索'
   const labels = { downloads: '下载与离线', artists: '歌手目录', albums: '专辑目录', artist: '歌手页', album: '专辑页' }
-  return previous && previous.view !== 'library' ? labels[previous.view] : navItems[navIndex.value]!.label
+  if (previous && previous.view !== 'library') return labels[previous.view]
+  if (homeNavigation.value === 'recommend') return '为你推荐'
+  if (homeNavigation.value === 'discover') return '浏览发现'
+  return homeCategory.value === 'recent' ? '最近播放' : homeCategory.value === 'songs' ? '喜欢的歌曲' : '我的收藏'
 })
 function goBack() {
   if (scene.value === 'lyrics') { setScene('library'); return }
@@ -252,16 +251,17 @@ function setScene(value: 'library' | 'lyrics') {
 }
 function goLibrary() { setScene('library'); library.showLibrary() }
 function selectNavigation(value: HomeNavigation) { homeNavigation.value = value; homeCategory.value = value === 'favorites' ? 'songs' : 'albums'; globalQuery.value = ''; favoriteFilter.value = ''; goLibrary() }
+function selectFavorites(category: 'recent' | 'albums') { selectNavigation('favorites'); homeCategory.value = category }
 function browse(category: HomeCategory) { selectNavigation('discover'); homeCategory.value = category }
-async function playLiked() {
-  if (!likedPlaylist.value) return
-  await openPlaylist(likedPlaylist.value)
-  await playAll()
-}
 async function openPlaylist(playlist: Playlist) { setScene('library'); await library.openPlaylist(playlist) }
 async function openLiked() {
   if (!library.profile) { await library.connect(); return }
   if (likedPlaylist.value) await openPlaylist(likedPlaylist.value)
+  else selectNavigation('favorites')
+}
+function createPlaylist() {
+  if (!library.profile) { void library.connect(); return }
+  void playlistDialog.value?.open('create')
 }
 async function search() {
   if (localSearch.value) return
@@ -414,18 +414,37 @@ onUnmounted(() => {
 <template>
   <div class="app-shell" @pointerdown.capture="rememberPointer" :data-theme="theme" :class="{ 'lyrics-mode': scene === 'lyrics', 'web-demo': demo, 'queue-open': queueOpen }">
     <div class="workspace">
-      <header class="topbar" :inert="scene === 'lyrics'" :aria-hidden="scene === 'lyrics'" data-tauri-drag-region>
-        <div class="window-navigation"><span v-if="demo" class="demo-traffic" aria-hidden="true"><i></i><i></i><i></i></span><button class="wordmark" aria-label="返回推荐" @click="selectNavigation('recommend')"><AudioLines :size="23" :stroke-width="1.7"/><span>listener<span class="brand-period">.</span></span></button></div>
-        <nav class="top-nav glass-navigation" aria-label="主导航" @pointermove="navPointer"><span class="glass-lens" :style="{ transform: `translateX(${navIndex * 100}%)` }"></span><button v-for="item in navItems" :key="item.id" :class="{ selected: homeNavigation === item.id }" :aria-current="homeNavigation === item.id ? 'page' : undefined" @click="selectNavigation(item.id)">{{ item.label }}</button></nav>
-        <div class="topbar-actions"><span v-if="demo" class="demo-badge" title="网页演示不连接真实 QQ 账户">网页演示</span><form class="search-box" role="search" @submit.prevent="search"><Search :size="15"/><input ref="searchInput" v-model="searchText" :placeholder="localSearch ? '筛选我的收藏' : '搜索音乐'" :aria-label="localSearch ? '筛选我的收藏' : '搜索全部音乐'" title="搜索（⌘F）" maxlength="100" @keydown.esc.stop.prevent="escapeSearch"/><button v-if="searchText" type="button" class="search-clear" aria-label="清除搜索内容" @click="clearSearch"><X :size="14" /></button><button v-else type="button" class="jump-shortcut" aria-label="打开快速跳转" title="快速跳转（⌘K）" @click="paletteOpen = true"><kbd>⌘ K</kbd></button></form><button class="icon-button theme-toggle" :aria-label="theme === 'light' ? '切换夜间模式' : '切换日间模式'" @click="toggleTheme"><Moon v-if="theme === 'light'" :size="19"/><Sun v-else :size="19"/></button><button class="account-menu" :aria-label="library.profile ? '账户与设置' : '登录 QQ 音乐'" :title="library.profile?.nickname || '登录 QQ 音乐'" @click="library.profile ? showSettings() : library.connect()"><img v-if="library.profile?.avatar" :src="library.profile.avatar" alt=""/><QrCode v-else :size="19"/></button></div>
-      </header>
-
-
+      <aside class="sidebar" :inert="scene === 'lyrics'" :aria-hidden="scene === 'lyrics'">
+        <div class="sidebar-drag" data-tauri-drag-region><span v-if="demo" class="demo-traffic" aria-hidden="true"><i></i><i></i><i></i></span></div>
+        <nav class="sidebar-nav" aria-label="主导航">
+          <section class="sidebar-group" aria-label="探索">
+            <h2>探索</h2>
+            <button class="sidebar-item" :class="{ selected: library.view === 'library' && homeNavigation === 'recommend' }" :aria-current="library.view === 'library' && homeNavigation === 'recommend' ? 'page' : undefined" title="为你推荐" @click="selectNavigation('recommend')"><House :size="18"/><span>为你推荐</span></button>
+            <button class="sidebar-item" :class="{ selected: library.view === 'library' && homeNavigation === 'discover' }" :aria-current="library.view === 'library' && homeNavigation === 'discover' ? 'page' : undefined" title="浏览发现" @click="selectNavigation('discover')"><Compass :size="18"/><span>浏览发现</span></button>
+          </section>
+          <section class="sidebar-group" aria-label="资料库">
+            <h2>资料库</h2>
+            <button class="sidebar-item" :class="{ selected: (library.view === 'playlist' && library.selected?.kind === 'liked') || (library.view === 'library' && homeNavigation === 'favorites' && homeCategory === 'songs') }" :aria-current="(library.view === 'playlist' && library.selected?.kind === 'liked') || (library.view === 'library' && homeNavigation === 'favorites' && homeCategory === 'songs') ? 'page' : undefined" title="喜欢的歌曲" @click="openLiked"><Heart class="sidebar-heart" :size="18" fill="currentColor"/><span>喜欢的歌曲</span></button>
+            <button class="sidebar-item" :class="{ selected: library.view === 'library' && homeNavigation === 'favorites' && homeCategory === 'recent' }" :aria-current="library.view === 'library' && homeNavigation === 'favorites' && homeCategory === 'recent' ? 'page' : undefined" title="最近播放" @click="selectFavorites('recent')"><Clock3 :size="18"/><span>最近播放</span></button>
+            <button class="sidebar-item" :class="{ selected: library.view === 'library' && homeNavigation === 'favorites' && (homeCategory === 'albums' || homeCategory === 'artists' || homeCategory === 'playlists') }" :aria-current="library.view === 'library' && homeNavigation === 'favorites' && (homeCategory === 'albums' || homeCategory === 'artists' || homeCategory === 'playlists') ? 'page' : undefined" title="我的收藏" @click="selectFavorites('albums')"><Library :size="18"/><span>我的收藏</span></button>
+            <button class="sidebar-item" :class="{ selected: library.view === 'downloads' }" :aria-current="library.view === 'downloads' ? 'page' : undefined" title="下载与离线" @click="openDownloads"><Download :size="18"/><span>下载与离线</span></button>
+          </section>
+          <section class="sidebar-group" aria-label="我的歌单">
+            <div class="sidebar-group-heading"><h2>我的歌单</h2><button class="sidebar-create" :disabled="library.profile?.offline" aria-label="新建歌单" title="新建歌单" @click="createPlaylist"><Plus :size="16"/></button></div>
+            <button v-for="playlist in sidebarPlaylists" :key="playlist.id" class="sidebar-item sidebar-playlist" :class="{ selected: library.view === 'playlist' && library.selected?.id === playlist.id }" :aria-current="library.view === 'playlist' && library.selected?.id === playlist.id ? 'page' : undefined" :title="playlist.name" @click="openPlaylist(playlist)"><CoverArt :src="playlist.cover"/><span>{{ playlist.name }}</span></button>
+          </section>
+        </nav>
+      </aside>
       <main :class="{ 'library-receded': scene === 'lyrics' }" :inert="scene === 'lyrics'" :aria-hidden="scene === 'lyrics'">
-
-        <div ref="contentScroll" class="content-scroll" @wheel.passive="scroll.cancel" @touchstart.passive="scroll.cancel" @pointerdown="scroll.cancel" @keydown="scroll.cancel"><div>
+        <div ref="contentScroll" class="content-scroll" @wheel.passive="scroll.cancel" @touchstart.passive="scroll.cancel" @pointerdown="scroll.cancel" @keydown="scroll.cancel">
+          <div class="content-frame">
+          <header class="topbar" data-tauri-drag-region>
+            <button v-if="library.view !== 'library'" class="topbar-back" :title="`返回${backLabel}`" @click="goBack"><ChevronLeft :size="17"/><span>返回{{ backLabel }}</span></button>
+            <span v-else class="topbar-drag" data-tauri-drag-region></span>
+            <div class="topbar-actions"><span v-if="demo" class="demo-badge" title="网页演示不连接真实 QQ 账户">网页演示</span><form class="search-box" role="search" @submit.prevent="search"><Search :size="15"/><input ref="searchInput" v-model="searchText" :placeholder="localSearch ? '筛选我的收藏' : '搜索音乐'" :aria-label="localSearch ? '筛选我的收藏' : '搜索全部音乐'" title="搜索（⌘F）" maxlength="100" @keydown.esc.stop.prevent="escapeSearch"/><button v-if="searchText" type="button" class="search-clear" aria-label="清除搜索内容" @click="clearSearch"><X :size="14" /></button><button type="button" class="jump-shortcut" aria-label="打开快速跳转" title="快速跳转（⌘K）" @click="paletteOpen = true"><kbd>⌘ K</kbd></button></form><button class="icon-button theme-toggle" :aria-label="theme === 'light' ? '切换夜间模式' : '切换日间模式'" @click="toggleTheme"><Moon v-if="theme === 'light'" :size="18"/><Sun v-else :size="18"/></button><button class="account-menu" :aria-label="library.profile ? '账户与设置' : '登录 QQ 音乐'" :title="library.profile?.nickname || '登录 QQ 音乐'" @click="library.profile ? showSettings() : library.connect()"><img v-if="library.profile?.avatar" :src="library.profile.avatar" alt=""/><QrCode v-else :size="18"/></button></div>
+          </header>
+          <div class="content-body">
           <div v-if="library.profile?.offline" class="inline-warning offline-banner">当前离线，只能播放已下载歌曲和查看本地记录。<button class="text-button" @click="library.initialize">重新连接</button></div>
-          <button v-if="library.view !== 'library'" class="back-link" @click="goBack"><ChevronLeft :size="15"/>返回{{ backLabel }}</button>
           <HomeView v-if="library.view === 'library'" v-model:category="homeCategory" :navigation="homeNavigation" :keyword="favoriteFilter" @clear-filter="clearSearch" :busy="busyAll" @browse="browse" @search="searchTerm" @downloads="openDownloads" @playlist="openPlaylist" @create-playlist="playlistDialog?.open('create')" @album="mid => openCatalog('album', mid)" @artist="mid => openCatalog('artist', mid)" @track-artist="openTrackArtist" @track-album="openTrackAlbum" @play="playCatalog" @shuffle="shuffleCatalog" @play-next="track => player.enqueue(track, true)" @enqueue="player.enqueue" @actions="target => trackActions?.open(target)"/>
 
           <CatalogView v-else-if="catalogView" :view="(library.view as 'artists' | 'albums' | 'artist' | 'album')" :artist-mid="library.artistMid" :album-id="library.albumId" :current-mid="player.current?.mid" :playing="player.playing" @library="goLibrary" @navigate="openCatalog" @artist="openTrackArtist" @album="openTrackAlbum" @play="playCatalog" @shuffle="shuffleCatalog" @play-next="track => player.enqueue(track, true)" @enqueue="player.enqueue" @actions="target => trackActions?.open(target)" />
@@ -459,7 +478,7 @@ onUnmounted(() => {
             <div v-if="library.state === 'ready' && !library.tracks.length" class="empty-state"><Music2 :size="32" :stroke-width="1.4" /><h3>歌单中还没有歌曲</h3><p>在 QQ 音乐中添加歌曲后刷新。</p></div>
             <div v-if="library.hasMore" class="load-more"><button class="button secondary" :disabled="library.loadingMore" @click="library.loadMore"><LoaderCircle v-if="library.loadingMore" class="spinning" :size="15" />{{ library.loadingMore ? '正在加载' : '加载更多' }}</button><span>已加载 {{ library.tracks.length }} / {{ library.total }} 首</span></div>
           </section>
-        </div></div>
+        </div></div></div>
       </main>
       <Transition name="lyrics-reveal">
         <div v-if="lyricsOpened" v-show="scene === 'lyrics'" :inert="scene !== 'lyrics'" class="lyrics-layer" aria-label="歌词页面">
@@ -471,11 +490,16 @@ onUnmounted(() => {
         </div>
       </Transition>
 
-      <div v-if="player.playbackError" class="playback-error" role="alert"><span>{{ player.playbackError }}</span><button v-if="player.current" class="text-button" @click="player.play(player.current)">重试</button><button class="icon-button" aria-label="关闭播放错误" @click="player.playbackError = ''"><X :size="14" /></button></div>
-      <PlayerDock v-if="scene === 'library'" @lyrics="setScene('lyrics')" :queue-open="queueOpen" @queue="queueOpen = !queueOpen" @artist="openTrackArtist" />
+      <div v-if="scene === 'library'" class="dock-positioner"><PlayerDock @lyrics="setScene('lyrics')" :queue-open="queueOpen" @queue="queueOpen = !queueOpen" @artist="openTrackArtist" /></div>
     </div>
-
-    <div v-if="notices" class="notice-toast" :role="notices.status ? 'status' : 'alert'"><span>{{ notices.message }}</span><button class="icon-button" aria-label="关闭提示" @click="notices.close"><X :size="16" /></button></div>
+    <div class="overlay-region">
+      <div class="floating-feedback">
+        <div v-if="player.playbackError" class="playback-error" role="alert"><span>{{ player.playbackError }}</span><button v-if="player.current" class="text-button" @click="player.play(player.current)">重试</button><button class="icon-button" aria-label="关闭播放错误" @click="player.playbackError = ''"><X :size="14" /></button></div>
+        <div v-if="notices" class="notice-toast" :role="notices.status ? 'status' : 'alert'"><span>{{ notices.message }}</span><button class="icon-button" aria-label="关闭提示" @click="notices.close"><X :size="16" /></button></div>
+        <TrackBatchBar v-if="scene === 'library'" />
+      </div>
+      <QueueDrawer :open="queueOpen" @close="queueOpen = false" @downloads="openDownloads" />
+    </div>
 
     <dialog ref="loginDialog" class="login-dialog" aria-labelledby="login-title" @cancel.prevent="library.cancelLogin">
       <button class="icon-button login-close" aria-label="取消登录" @click="library.cancelLogin"><X :size="19" /></button>
@@ -498,7 +522,5 @@ onUnmounted(() => {
     <PlaylistDialog ref="playlistDialog" /><TrackActions ref="trackActions" @downloads="openDownloads" />
 
     <CommandPalette v-if="paletteOpen" :commands="commands" @close="paletteOpen = false" @run="runCommand" />
-    <TrackBatchBar v-if="scene === 'library'" />
-    <QueueDrawer :open="queueOpen" @close="queueOpen = false" @downloads="openDownloads" />
   </div>
 </template>

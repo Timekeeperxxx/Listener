@@ -8,7 +8,7 @@ import type { Track } from '../src/types'
 vi.mock('../src/stores/player', () => ({ usePlayerStore: () => player }))
 const track = (mid: string): Track => ({ id: 1, mid, mediaMid: mid, title: mid, artist: 'Artist', album: 'Album', cover: '', duration: 60, vip: false })
 const current = track('current')
-const player = reactive({ current, queue: [track('first'), current], currentIndex: 1, clearQueue: () => { player.queue = [current] } })
+const player = reactive({ current, playing: false, queue: [track('first'), current], currentIndex: 1, clearQueue: () => { player.queue = [current] } })
 
 afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks() })
 

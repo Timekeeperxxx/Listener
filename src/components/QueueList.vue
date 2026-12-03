@@ -77,5 +77,5 @@ defineExpose({ scrollToCurrent: () => scrollToIndex(player.currentIndex), dismis
 </template>
 
 <style scoped>
-.queue-row.drop-target { outline: 2px solid var(--accent); outline-offset: -2px; }
+.queue-row.drop-target { background: var(--wash); color: var(--accent-deep); }
 </style>

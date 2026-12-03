@@ -93,26 +93,19 @@ function dismiss() {
 
 <style scoped>
 .track-batch {
-  position: fixed;
-  z-index: 24;
-  inset-inline: 12px;
-  bottom: 96px;
-  margin-inline: auto;
   width: max-content;
-  max-width: calc(100% - 24px);
+  max-width: 100%;
   padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  border: 1px solid var(--glass-rim);
+  border-radius: 14px;
   color: var(--ink);
-  background: var(--dock);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
-  box-shadow: 0 4px 18px #0002;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(32px) saturate(180%);
+  backdrop-filter: blur(32px) saturate(180%);
+  box-shadow: var(--dock-shadow);
   font-size: 12px;
 }
-@media (min-width: 860px) {
-  .queue-open .track-batch { right: calc(var(--queue-width) + 16px); max-width: calc(100% - var(--queue-width) - 28px); }
-}
+@media (prefers-reduced-transparency: reduce) { .track-batch { -webkit-backdrop-filter: none; backdrop-filter: none; } }
 .batch-actions, .batch-summary { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .batch-actions strong { margin-right: 4px; white-space: nowrap; }
 .batch-actions button, .batch-actions select, .batch-close {

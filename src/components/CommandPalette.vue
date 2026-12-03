@@ -49,7 +49,7 @@ onMounted(() => { dialog.value!.showModal(); input.value!.focus() })
 </script>
 
 <template>
-  <dialog ref="dialog" class="command-palette" aria-label="快速跳转" @click.self="close" @cancel.prevent="close">
+  <dialog ref="dialog" class="command-palette glass-popover" aria-label="快速跳转" @click.self="close" @cancel.prevent="close">
     <div class="command-body">
       <div class="command-input">
         <Search :size="19" aria-hidden="true" />
@@ -76,15 +76,15 @@ onMounted(() => { dialog.value!.showModal(); input.value!.focus() })
 
 <style scoped>
 .command-palette { width: min(500px, calc(100vw - 48px)); margin: auto; overflow: hidden; }
-.command-input { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.command-input { display: flex; align-items: center; gap: 12px; padding: 17px 18px; border-bottom: 1px solid var(--line); color: var(--muted); }
 .command-input input { flex: 1; min-width: 0; color: var(--ink); background: transparent; border: 0; outline: none; font: inherit; }
-.command-escape { padding: 3px 5px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); font-size: 11px; }
-.command-results { max-height: min(44vh, 330px); overflow-y: auto; padding: 5px; }
+.command-escape { padding: 3px 5px; background: var(--surface-hover); border-radius: 6px; color: var(--muted); font-size: 11px; }
+.command-results { max-height: min(44vh, 330px); overflow-y: auto; padding: 6px; }
 .command-results:empty { display: none; }
-.command-option { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 9px 12px; border-radius: 7px; cursor: pointer; font-size: 14px; }
+.command-option { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 9px 12px; border-radius: 9px; cursor: pointer; font-size: 14px; }
 .command-option span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .command-option small, .command-option svg { color: var(--muted); flex: none; }
-@media (hover: hover) { .command-option:hover { background: var(--art-frame); } }
+@media (hover: hover) { .command-option:hover { background: var(--surface-hover); } }
 .command-option[aria-selected=true] { color: var(--accent-deep); background: var(--wash); }
-.command-search { margin: 5px; border: 1px solid var(--line); }
+.command-search { margin: 0 6px 6px; }
 </style>

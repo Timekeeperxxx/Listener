@@ -24,6 +24,7 @@ beforeEach(() => {
   const library = useLibraryStore(); library.profile = { uin: 'account-a', nickname: 'A', avatar: '' }; library.playlists = list.playlists; library.libraryState = 'ready'; library.likedState = 'ready'
   player.current = null; player.playing = false
   anchor = document.createElement('button'); anchor.textContent = '更多'; document.body.append(anchor)
+  const feedback = document.createElement('div'); feedback.className = 'floating-feedback'; document.body.append(feedback)
   const root = document.createElement('div'); document.body.append(root)
   app = createApp(TrackActions); app.use(pinia); menu = app.mount(root) as unknown as typeof menu
 })
@@ -84,7 +85,7 @@ describe('non-modal song actions', () => {
   it('keeps a failed QQ write visible and does not display a success message', async () => {
     api.mutatePlaylist.mockRejectedValue(new Error('QQ 拒绝写入'))
     await open(); button('添加到').click(); await flush(); button('我的歌单').click(); await flush()
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain('QQ 拒绝写入')
+    expect(document.querySelector('.floating-feedback [role="alert"]')?.textContent).toContain('QQ 拒绝写入')
     expect(document.querySelector('[role="menu"]')).not.toBeNull()
     expect(document.querySelector('[role="status"]')).toBeNull()
   })
@@ -94,7 +95,7 @@ describe('non-modal song actions', () => {
     expect(api.download).toHaveBeenCalledExactlyOnceWith(track)
     expect(document.querySelector('[role="menu"]')).toBeNull()
     pending.reject(new Error('音源权限不足')); await flush()
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain('音源权限不足')
+    expect(document.querySelector('.floating-feedback [role="alert"]')?.textContent).toContain('音源权限不足')
     expect(useDownloadsStore().records).toEqual([])
   })
   it('does not announce an old account download after an account change', async () => {

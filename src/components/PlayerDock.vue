@@ -61,7 +61,7 @@ function wheelVolume(event: WheelEvent) {
         <input :key="player.current?.mid" type="range" min="0" :max="player.duration || 1" step="0.1" :value="seconds"
           :disabled="!player.current || player.sourceState !== 'ready'" :style="{ '--progress': `${progress}%` }"
           aria-label="播放进度" :aria-valuetext="formatTime(seconds)" @input="preview = inputValue($event)" @change="commitSeek" @pointercancel="preview = null" @blur="preview = null" />
-        <span v-if="!lyrics" aria-hidden="true">/</span><time>{{ formatTime(player.duration) }}</time>
+        <time>{{ formatTime(player.duration) }}</time>
       </div>
     </div>
     <div class="dock-tools">

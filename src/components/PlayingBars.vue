@@ -24,7 +24,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .playing-bars { width: 15px; height: 15px; display: inline-flex; align-items: end; justify-content: center; gap: 2px; padding-bottom: 2px; }
-.playing-bars i { width: 2px; height: 8px; border-radius: 2px; background: currentColor; transform-origin: bottom; }
+.playing-bars i { width: 2px; height: 8px; border-radius: 2px; background: var(--accent); transform-origin: bottom; }
 .playing-bars i:nth-child(2) { height: 12px; }
 .playing-bars i:nth-child(3) { height: 9px; }
 @media (prefers-reduced-motion: no-preference) {

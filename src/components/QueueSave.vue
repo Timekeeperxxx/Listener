@@ -59,8 +59,8 @@ function submit() {
 </template>
 
 <style scoped>
-.queue-save { min-width: 0; }
-.queue-save-actions { display: flex; align-items: center; gap: 12px; justify-content: flex-end; }
+.queue-save { min-width: 0; max-width: 100%; margin-inline-start: auto; }
+.queue-save-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; justify-content: flex-end; }
 .queue-save-note, .queue-save-result { font-size: 12px; color: var(--muted); }
 .queue-save-form, .queue-save-result { margin-top: 8px; }
 .queue-save-form label { display: grid; gap: 5px; font-size: 12px; }

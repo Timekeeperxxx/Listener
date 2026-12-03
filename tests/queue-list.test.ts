@@ -10,7 +10,7 @@ vi.mock('../src/stores/player', () => ({ usePlayerStore: () => player }))
 const songs: Track[] = Array.from({ length: 5 }, (_, id) => ({
   id, mid: String(id), mediaMid: '', title: 'Track ' + id, artist: 'Artist', album: 'Album', cover: '', duration: 120, vip: false,
 }))
-const player = reactive({ queue: songs, current: songs[1], moveInQueue: vi.fn() })
+const player = reactive({ queue: songs, current: songs[1], playing: false, moveInQueue: vi.fn() })
 
 afterEach(() => { vi.clearAllMocks(); document.body.replaceChildren() })
 

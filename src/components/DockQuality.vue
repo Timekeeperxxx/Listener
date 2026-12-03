@@ -54,7 +54,7 @@ watch(open, (visible, _, onCleanup) => {
       aria-haspopup="dialog" :aria-expanded="open" :aria-controls="panelId" @click="toggle">
       {{ player.localSource ? source : player.quality || '音质' }}
     </button>
-    <section v-if="open" :id="panelId" class="dock-quality-panel" role="dialog" aria-label="音质与音源">
+    <section v-if="open" :id="panelId" class="dock-quality-panel glass-popover" role="dialog" aria-label="音质与音源">
       <strong>音质与音源</strong>
       <dl><dt>当前格式</dt><dd>{{ format }}</dd><dt>来源</dt><dd>{{ source }}</dd></dl>
       <label class="quality-preference">
