@@ -5,8 +5,8 @@ import { useLibraryStore } from '../stores/library'
 import { useDownloadsStore } from '../stores/downloads'
 import { usePlayerStore } from '../stores/player'
 import { positionMenu, positionPointMenu, positionSubmenu } from '../lib/menu-position'
-import type { TrackMenuTarget } from '../types'
-const props = defineProps<{ queue?: boolean }>()
+import type { Track, TrackMenuTarget } from '../types'
+const props = defineProps<{ queue?: boolean; playFromList?: (track: Track, startAt?: number) => void }>()
 const emit = defineEmits<{ downloads: [] }>()
 const library = useLibraryStore(), downloads = useDownloadsStore(), player = usePlayerStore()
 const context = shallowRef<TrackMenuTarget | null>(null)
@@ -84,7 +84,9 @@ function keyboard(event: KeyboardEvent) {
 }
 function play() {
   const target = context.value!
-  if (target.track.mid === player.current?.mid) void player.toggle()
+  if (!props.queue && props.playFromList && !isCurrentPlaying.value) {
+    props.playFromList(target.track, target.track.mid === player.current?.mid ? player.time / 1000 : 0)
+  } else if (target.track.mid === player.current?.mid) void player.toggle()
   else {
     if (target.sequential && player.shuffle) player.setShuffle(false)
     void player.play(target.track, props.queue ? undefined : target.tracks)

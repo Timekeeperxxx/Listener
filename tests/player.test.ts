@@ -87,6 +87,60 @@ describe('playback request ownership', () => {
       expect(player.notice).toBe('')
     } finally { vi.useRealTimers() }
   })
+  it('extends a playing queue silently, saves the full order and keeps explicit next tracks and position intact', async () => {
+    const { usePlayerStore } = await import('../src/stores/player')
+    const player = usePlayerStore()
+    await player.restorePlayback('owner')
+    const a = track(1), b = track(2), c = track(3), d = track(4)
+    await player.play(a, [a,b,track(8)])
+    const session = player.queueSession
+    player.seek(34)
+    player.enqueueMany([c,d], true)
+    player.enqueue(track(6))
+    const notice = player.statusNotice
+    expect(player.appendToQueue(session, [b,track(5),track(5)])).toBe(true)
+    expect(player.queue.map(item => item.id)).toEqual([1,3,4,2,8,6,5])
+    expect(player.replaceActiveQueue(session, [track(5),b,b])).toBe(true)
+    expect(player.queue.map(item => item.id)).toEqual([5,2,1,3,4,6])
+    expect(player.current).toEqual(a)
+    expect(player.playing).toBe(true)
+    expect(player.time).toBe(34_000)
+    expect(player.nextMid).toBe(c.mid)
+    expect(player.statusNotice).toBe(notice)
+    await vi.waitFor(() => expect(api.savePlayback).toHaveBeenLastCalledWith('owner',
+      expect.objectContaining({ queue: player.queue, position: 34, currentMid: a.mid, nextMid: c.mid })))
+    await player.next()
+    expect(player.queueSession).toBe(session)
+    expect(player.current).toEqual(c)
+    expect(player.nextMid).toBe(d.mid)
+  })
+  it('invalidates pending extensions on replacement, clear, reset and restoring saved playback', async () => {
+    const { usePlayerStore } = await import('../src/stores/player')
+    const player = usePlayerStore()
+    let session = player.queueSession
+    function assertInvalidated() {
+      const previous = session
+      session = player.queueSession
+      expect(session).toBeGreaterThan(previous)
+      const queue = player.queue
+      expect(player.appendToQueue(previous, [track(99)])).toBe(false)
+      expect(player.replaceActiveQueue(previous, [track(99)])).toBe(false)
+      expect(player.queue).toBe(queue)
+    }
+    await player.play(track(1), [track(1),track(2)])
+    assertInvalidated()
+    player.clearQueue()
+    assertInvalidated()
+    expect(player.queue).toEqual([track(1)])
+    player.reset()
+    assertInvalidated()
+    expect(player.queue).toEqual([])
+    api.playback.mockResolvedValue(savedPlayback())
+    const restoration = player.restorePlayback('owner')
+    assertInvalidated()
+    await restoration
+    expect(player.queue).toEqual(savedPlayback().queue)
+  })
   it('a slow earlier source cannot replace the song selected later', async () => {
     const { usePlayerStore } = await import('../src/stores/player')
     const first = deferred<PlaybackSource>(), second = deferred<PlaybackSource>()

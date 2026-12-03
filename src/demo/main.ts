@@ -138,11 +138,7 @@ function layoutLyrics(duration: number): LyricLine[] {
 }
 function select(track: Track, items?: Track[], position = 0) {
   anchorTime = position * 1000; anchorWall = performance.now()
-  player.current = track
-  player.consumeNext(track.mid, !!items)
-  if (items || player.nextMid === track.mid) player.nextMid = null
-  if (items) player.queue = [...new Map(items.map(item => [item.mid, item])).values()]
-  if (!player.queue.some(item => item.mid === track.mid)) player.queue = [...player.queue, track]
+  player.selectQueueTrack(track, items)
   player.time = anchorTime; player.duration = track.duration; player.sourceState = 'ready'; player.buffering = false; player.playbackError = ''; player.restored = false
   player.lyricLines = layoutLyrics(track.duration); player.lyricState = 'ready'; player.lyricMode = 'word'
   player.lyricWarnings = ['网页歌词为原创排版示例。']

@@ -10,8 +10,8 @@ import { usePlayerStore } from '../stores/player'
 import { formatTime } from '../lib/format'
 import type { Playlist, Track, TrackMenuTarget } from '../types'
 import { artistNames } from '../lib/catalog'
-const props = defineProps<{ tracks: Track[]; currentMid?: string; playing: boolean; compact?: boolean; coverPlayback?: boolean; removablePlaylist?: Playlist }>()
-const emit = defineEmits<{ play: [track: Track]; playNext: [track: Track]; enqueue: [track: Track]; actions: [target: TrackMenuTarget]; artist: [name: string, track: Track]; album: [track: Track] }>()
+const props = defineProps<{ tracks: Track[]; currentMid?: string; playing: boolean; compact?: boolean; coverPlayback?: boolean; removablePlaylist?: Playlist; resumeFromList?: boolean }>()
+const emit = defineEmits<{ play: [track: Track, startAt?: number]; playNext: [track: Track]; enqueue: [track: Track]; actions: [target: TrackMenuTarget]; artist: [name: string, track: Track]; album: [track: Track] }>()
 const player = usePlayerStore()
 const selection = useTrackSelectionStore()
 const list = Symbol('song list')
@@ -61,7 +61,12 @@ function scrollToCurrent() {
   return scrollToIndex(currentIndex.value, false, 'center')
 }
 defineExpose({ hasCurrent, scrollToCurrent })
-function toggle(track: Track) { select(track); if (track.mid === props.currentMid) void player.toggle(); else emit('play', track) }
+function toggle(track: Track) {
+  select(track)
+  if (track.mid !== props.currentMid) emit('play', track)
+  else if (props.resumeFromList && !props.playing) emit('play', track, player.time / 1000)
+  else void player.toggle()
+}
 function playLabel(track: Track) { return `${track.mid === props.currentMid && props.playing ? '暂停' : '播放'} ${track.title}` }
 </script>
 

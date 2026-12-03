@@ -7,7 +7,7 @@ import { api } from '../src/lib/api'
 import { useLibraryStore } from '../src/stores/library'
 import { usePlayerStore } from '../src/stores/player'
 import { useTrackSelectionStore } from '../src/stores/track-selection'
-import type { Playlist, Track } from '../src/types'
+import type { Playlist, PlaylistPage, Track } from '../src/types'
 
 vi.mock('../src/components/HomeView.vue', async () => {
   const { defineComponent, h } = await import('vue')
@@ -43,6 +43,153 @@ beforeEach(async () => {
 afterEach(() => { app.unmount(); root.remove(); vi.restoreAllMocks(); localStorage.clear() })
 
 const button = (selector: string) => root.querySelector<HTMLButtonElement>(selector)!
+
+describe('playlist queue completion', () => {
+  const tracks = Array.from({ length: 250 }, (_, index) => ({
+    ...songs[0]!, id: index + 1, mid: 'mid-' + (index + 1), title: '歌曲 ' + (index + 1),
+  }))
+  const page = (tracks: Track[], nextOffset: number, hasMore = true): PlaylistPage =>
+    ({ tracks, nextOffset, hasMore, total: 250 })
+  function pendingPage() {
+    let resolve!: (result: PlaylistPage) => void, reject!: (cause: Error) => void
+    const promise = new Promise<PlaylistPage>((done, fail) => { resolve = done; reject = fail })
+    return { promise, resolve, reject }
+  }
+  const mids = () => player.queue.map(track => track.mid)
+  beforeEach(() => {
+    vi.spyOn(api, 'source').mockResolvedValue({ url: 'data:audio/mpeg;base64,', quality: 'MP3' })
+    vi.spyOn(api, 'lyrics').mockImplementation(() => new Promise(() => {}))
+    vi.spyOn(api, 'lyricOffset').mockResolvedValue(0)
+    vi.spyOn(api, 'record').mockResolvedValue(undefined)
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async function (this: HTMLMediaElement) {
+      this.dispatchEvent(new Event('loadedmetadata'))
+      this.dispatchEvent(new Event('playing'))
+    })
+    player.settings.preloadNext = false
+  })
+  it.each(['row', 'context menu'])('plays immediately from the %s, streams 100+100+50 songs, and continues away from the list', async entry => {
+    const second = pendingPage(), third = pendingPage()
+    const request = vi.mocked(api.playlist).mockResolvedValueOnce(page(tracks.slice(0, 100), 100))
+      .mockReturnValueOnce(second.promise).mockReturnValueOnce(third.promise)
+    button('[title="喜欢的歌曲"]').click(); await flush()
+    const row = root.querySelector<HTMLElement>('[data-list-index="36"]')!
+    if (entry === 'context menu') {
+      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))
+      await flush()
+      const play = [...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === '播放')
+      play!.click()
+    } else row.querySelector<HTMLButtonElement>('.track-number')!.click()
+    expect(api.source).toHaveBeenCalledWith(tracks[36])
+    expect(player.current?.mid).toBe(tracks[36]!.mid)
+    expect(player.queue).toHaveLength(100)
+    expect(request).toHaveBeenLastCalledWith(liked.id, 100)
+    await flush()
+    expect(player.playing).toBe(true)
+    expect(library.loadingMore).toBe(false)
+    library.showLibrary()
+    second.resolve(page(tracks.slice(100, 200), 200)); await flush()
+    expect(player.queue).toHaveLength(200)
+    expect(request).toHaveBeenLastCalledWith(liked.id, 200)
+    third.resolve(page(tracks.slice(200), 250, false)); await flush()
+    expect(mids()).toEqual(tracks.map(track => track.mid))
+    expect(library.tracks).toHaveLength(100)
+    expect(request).toHaveBeenCalledTimes(3)
+    expect(player.current?.mid).toBe(tracks[36]!.mid)
+    expect(player.playing).toBe(true)
+  })
+  it.each(['new queue', 'clear', 'sign out'])('stops paging without polluting the active queue on %s', async action => {
+    const second = pendingPage()
+    const request = vi.mocked(api.playlist).mockResolvedValueOnce(page(songs, 2)).mockReturnValueOnce(second.promise)
+    await library.openPlaylist(created); await flush()
+    button('.track-number').click()
+    if (action === 'new queue') await player.play(tracks[0]!, [tracks[0]!])
+    else if (action === 'clear') player.clearQueue()
+    else library.profile = null
+    const active = action === 'sign out' ? [] : mids()
+    second.resolve(page([tracks[2]!], 3)); await flush()
+    expect(mids()).toEqual(active)
+    expect(request.mock.calls).toEqual([[created.id, 0], [created.id, 2]])
+  })
+  it('invalidates a resolved page before batched account changes return to the same owner', async () => {
+    const second = pendingPage()
+    const request = vi.mocked(api.playlist).mockResolvedValueOnce(page(songs, 2)).mockReturnValueOnce(second.promise)
+    vi.spyOn(api, 'playback').mockResolvedValue(null)
+    vi.spyOn(api, 'searchHistory').mockResolvedValue([])
+    vi.spyOn(api, 'downloads').mockResolvedValue([])
+    vi.spyOn(api, 'savedCatalog').mockResolvedValue({ artists: [], albums: [] })
+    await library.openPlaylist(created); await flush()
+    button('.track-number').click(); await flush()
+    const account = library.profile!
+    second.resolve(page([tracks[0]!], 3))
+    library.profile = { ...account, uin: 'account-b' }
+    library.profile = account
+    await flush()
+    expect(request.mock.calls).toEqual([[created.id, 0], [created.id, 2]])
+    expect(player.queue).toEqual([])
+    expect(api.playback).toHaveBeenCalledExactlyOnceWith(account.uin)
+  })
+  it.each([false, true])('reports a failed page only for its active queue (stale=%s)', async stale => {
+    const third = pendingPage()
+    vi.mocked(api.playlist).mockResolvedValueOnce(page(songs, 2))
+      .mockResolvedValueOnce(page([tracks[1]!], 3)).mockReturnValueOnce(third.promise)
+    await library.openPlaylist(created); await flush()
+    button('.track-number').click(); await flush()
+    expect(mids()).toEqual(['one', 'two', tracks[1]!.mid])
+    if (stale) player.clearQueue()
+    third.reject(new Error('QQ 返回 503')); await flush()
+    if (stale) expect(root.textContent).not.toContain('QQ 返回 503')
+    else {
+      expect(root.querySelector('.notice-toast[role="alert"]')?.textContent).toContain('歌单剩余歌曲加载失败：QQ 返回 503')
+      expect(mids()).toEqual(['one', 'two', tracks[1]!.mid])
+    }
+  })
+  it.each(['default', 'duration'])('applies the snapshotted filter and %s order across overlapping pages', async sort => {
+    const second = pendingPage(), third = pendingPage()
+    const [a,b,c,d] = tracks.slice(0,4).map((track, i) => ({ ...track, title: i === 1 ? '排除' : '匹配', duration: [20,10,40,30][i]! })) as [Track,Track,Track,Track]
+    vi.mocked(api.playlist).mockResolvedValueOnce(page([a,b], 2)).mockReturnValueOnce(second.promise).mockReturnValueOnce(third.promise)
+    await library.openPlaylist(created); await flush()
+    const filter = root.querySelector<HTMLInputElement>('.track-filter input')!
+    filter.value = '匹配'; filter.dispatchEvent(new Event('input', { bubbles: true }))
+    const order = root.querySelector<HTMLSelectElement>('[aria-label="歌曲排序"]')!
+    order.value = sort; order.dispatchEvent(new Event('change', { bubbles: true })); await flush()
+    if (sort === 'duration') { button('[aria-label="切换降序"]').click(); await flush() }
+    button('.track-number').click()
+    library.showLibrary(); await flush()
+    second.resolve(page([a,b,c], 5)); await flush()
+    expect(mids()).toEqual(sort === 'default' ? [a.mid,c.mid] : [a.mid])
+    player.enqueue(songs[1]!, true)
+    third.resolve(page([c,d], 7, false)); await flush()
+    expect(mids()).toEqual(sort === 'default' ? [a.mid,'two',c.mid,d.mid] : [c.mid,d.mid,a.mid,'two'])
+    expect(player.current?.mid).toBe(a.mid)
+    expect(player.nextMid).toBe('two')
+  })
+  it.each(['empty', 'unchanged offset'])('stops visibly on an incomplete page with %s', async broken => {
+    const request = vi.mocked(api.playlist).mockResolvedValueOnce(page(songs, 2))
+      .mockResolvedValueOnce(broken === 'empty' ? page([], 3) : page([tracks[0]!], 2))
+    await library.openPlaylist(created); await flush()
+    button('.track-number').click(); await flush()
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(root.querySelector('.notice-toast')?.textContent).toContain('歌单分页未返回有效的下一页')
+  })
+  it('rebuilds a paused short queue from its playlist row at the saved playback position', async () => {
+    const second = pendingPage()
+    vi.mocked(api.playlist).mockResolvedValueOnce(page(songs, 2)).mockReturnValueOnce(second.promise)
+    await library.openPlaylist(created); await flush()
+    player.current = songs[0]!
+    player.queue = [songs[0]!]
+    player.time = 32_000
+    await flush()
+    button('.track-number').click()
+    expect(player.time).toBe(32_000)
+    expect(mids()).toEqual(['one', 'two'])
+    second.resolve(page([tracks[0]!], 3, false)); await flush()
+    expect(mids()).toEqual(['one', 'two', tracks[0]!.mid])
+    const pause = vi.spyOn(player, 'toggle')
+    button('.track-number').click()
+    expect(pause).toHaveBeenCalledOnce()
+    expect(api.playlist).toHaveBeenCalledTimes(2)
+  })
+})
 
 describe('desktop window navigation', () => {
   it('shows the new account’s search history in the top bar with settings mounted', async () => {

@@ -497,7 +497,7 @@ export const useLibraryStore = defineStore('library', () => {
   }
 
   return { profile, playlists, tracks, recentTracks, recentState, recentError, selected, view, state, libraryState, sessionLoading, error,
-    libraryError, warnings, loginError, loginWaiting, loginOpen, loginQr, loginStatus, total, hasMore, loadingMore, query,
+    libraryError, warnings, loginError, loginWaiting, loginOpen, loginQr, loginStatus, total, offset, hasMore, loadingMore, query,
     loginKind, setLoginKind, mutationBusy, mutationError, likedMids, likedTracks, likedState, likingMid, favoriteError, loadLiked, toggleLike, mutate,
     queueSaveReport: queueSave.report, saveQueueAsPlaylist, changePlaylistTracks,
     playlistFavoriteError, hasPlaylistFavorite, togglePlaylistFavorite,

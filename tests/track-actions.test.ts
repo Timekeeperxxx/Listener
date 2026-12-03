@@ -30,6 +30,12 @@ beforeEach(() => {
 })
 afterEach(() => { app.unmount(); document.body.replaceChildren() })
 describe('non-modal song actions', () => {
+  it('plays from the supplied track list outside a playlist', async () => {
+    const track = song('chosen')
+    await open(track)
+    button('播放').click(); await flush()
+    expect(player.play).toHaveBeenCalledExactlyOnceWith(track, [track, song('second')])
+  })
   it('opens an accessible menu without a dialog and restores focus on Escape', async () => {
     await open()
     expect(document.querySelector('dialog')).toBeNull()

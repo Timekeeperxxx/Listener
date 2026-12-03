@@ -106,7 +106,7 @@ const busyAll = ref(false)
 const showTranslation = computed({ get: () => player.settings.lyrics.showTranslation, set: value => player.updateSettings({ lyrics: { ...player.settings.lyrics, showTranslation: value } }) })
 const showRomanization = computed({ get: () => player.settings.lyrics.showRomanization, set: value => player.updateSettings({ lyrics: { ...player.settings.lyrics, showRomanization: value } }) })
 const uiError = ref('')
-let accountVersion = 0
+const accountVersion = ref(0)
 let unlistenResize: UnlistenFn | undefined
 let unlistenClose: UnlistenFn | undefined
 let visibilityVersion = 0
@@ -182,8 +182,9 @@ const notices = computed(() => [
   { message: savedCatalog.error, close: () => { savedCatalog.error = '' } },
   { message: player.statusNotice, status: true, close: () => { player.statusNotice = '' } },
 ].find(item => item.message))
-watch(() => library.profile?.uin, owner => {
-  accountVersion++
+watch(() => library.profile?.uin, () => { accountVersion.value++ }, { flush: 'sync' })
+watch(accountVersion, () => {
+  const owner = library.profile?.uin
   scroll.reset()
   globalQuery.value = ''; favoriteFilter.value = ''; uiError.value = ''
   lyricsOpened.value = false
@@ -280,19 +281,47 @@ function searchSong(query: string) {
   if (searchStore.kind !== 'songs') void searchStore.search(query, 'songs')
   searchTerm(query)
 }
-async function playTrack(track: Track) { await player.play(track, displayedTracks.value) }
+async function playTrack(track: Track, startAt = 0) {
+  // play() establishes the queue synchronously, before resolving the audio source.
+  void player.play(track, displayedTracks.value, startAt)
+  if (library.view !== 'playlist' || !library.selected || !library.hasMore) return
+  const session = player.queueSession, owner = accountVersion.value, id = library.selected.id
+  const isCurrent = () => owner === accountVersion.value && session === player.queueSession
+  const filter = trackFilter.value, sort = trackSort.value, descending = sortDescending.value
+  const all = sort === 'default' ? null : new Map(library.tracks.map(item => [item.mid, item]))
+  let offset = library.offset
+  try {
+    while (isCurrent()) {
+      const page = await api.playlist(id, offset)
+      if (!isCurrent()) return
+      if (all) {
+        for (const item of page.tracks) all.set(item.mid, item)
+      } else {
+        player.appendToQueue(session, filterTracks(page.tracks, filter, 'default'))
+      }
+      if (!page.hasMore) break
+      if (page.nextOffset <= offset || !page.tracks.length) throw new Error('歌单分页未返回有效的下一页。')
+      offset = page.nextOffset
+    }
+    if (all && isCurrent()) {
+      player.replaceActiveQueue(session, filterTracks([...all.values()], filter, sort, descending))
+    }
+  } catch (cause) {
+    if (isCurrent()) uiError.value = `歌单剩余歌曲加载失败：${errorMessage(cause)}`
+  }
+}
 async function playAll(shuffled = false) {
-  const route = viewKey(), owner = accountVersion
+  const route = viewKey(), owner = accountVersion.value
   busyAll.value = true
   try {
     if (library.view === 'playlist') await library.completePlaylist()
-    if (route !== viewKey() || owner !== accountVersion) return
+    if (route !== viewKey() || owner !== accountVersion.value) return
     const tracks = displayedTracks.value
     if (!tracks.length) return
     player.setShuffle(shuffled)
     const track = tracks[shuffled ? Math.floor(Math.random() * tracks.length) : 0]
     await player.play(track, tracks)
-  } catch (cause) { if (owner === accountVersion && route === viewKey()) uiError.value = errorMessage(cause) }
+  } catch (cause) { if (owner === accountVersion.value && route === viewKey()) uiError.value = errorMessage(cause) }
   finally { busyAll.value = false }
 }
 async function logout() {
@@ -378,9 +407,9 @@ onMounted(async () => {
     unlistenDownload = await listen<{ owner: string; mid: string; received: number; total: number | null }>('download-progress', event => { if (event.payload.owner === library.profile?.uin) downloads.progress(event.payload) })
     renewalTimer = setInterval(async () => {
       if (!library.profile || library.profile.offline) return
-      const owner = accountVersion
+      const owner = accountVersion.value
       try { await api.renew() }
-      catch (cause) { if (owner === accountVersion) uiError.value = `登录续期失败：${errorMessage(cause)}` }
+      catch (cause) { if (owner === accountVersion.value) uiError.value = `登录续期失败：${errorMessage(cause)}` }
     }, 15 * 60 * 1000)
   }
   if (desktop) {
@@ -407,6 +436,7 @@ onMounted(async () => {
   await Promise.all([library.initialize(), player.initialize()])
 })
 onUnmounted(() => {
+  accountVersion.value++
   visibilityVersion++
   player.setVisualActive(false)
   systemAppearance.removeEventListener('change', updateSystemAppearance)
@@ -488,7 +518,7 @@ onUnmounted(() => {
             <div v-if="library.state === 'loading'" class="empty-state" role="status"><LoaderCircle :size="28" class="spinning" /><p>正在加载歌曲</p></div>
             <div v-if="library.state === 'error' && library.error" class="inline-error" role="alert"><span>{{ library.error }}</span><button class="text-button" @click="openPlaylist(library.selected!)">重试</button></div>
             <div v-if="library.tracks.length" class="track-tools"><label class="track-filter"><Search :size="15" /><input v-model="trackFilter" aria-label="在歌单中查找" placeholder="查找歌名、歌手或专辑" /></label><select v-model="trackSort" aria-label="歌曲排序"><option value="default">原始顺序</option><option value="title">按歌名</option><option value="artist">按歌手</option><option value="album">按专辑</option><option value="duration">按时长</option></select><button class="text-button" :disabled="trackSort === 'default'" :aria-label="sortDescending ? '切换升序' : '切换降序'" @click="sortDescending = !sortDescending">{{ sortDescending ? '降序' : '升序' }}</button><span class="filter-count"><LoaderCircle v-if="filterLoading" :size="13" class="spinning" />{{ filterLoading ? `正在读取完整歌单 ${library.tracks.length} / ${library.total}` : `${displayedTracks.length} 首` }}</span></div>
-            <TrackList v-if="library.tracks.length" ref="playlistTrackList" :key="library.selected.id" :tracks="displayedTracks" :removable-playlist="library.selected" :current-mid="player.current?.mid" :playing="player.playing" @artist="openTrackArtist" @album="openTrackAlbum" @play="playTrack" @play-next="track => player.enqueue(track, true)" @enqueue="player.enqueue" @actions="target => trackActions?.open(target)" />
+            <TrackList v-if="library.tracks.length" ref="playlistTrackList" :key="library.selected.id" :tracks="displayedTracks" :removable-playlist="library.selected" :current-mid="player.current?.mid" :playing="player.playing" resume-from-list @artist="openTrackArtist" @album="openTrackAlbum" @play="playTrack" @play-next="track => player.enqueue(track, true)" @enqueue="player.enqueue" @actions="target => trackActions?.open(target)" />
             <p v-if="library.tracks.length && !displayedTracks.length && !library.hasMore && !library.error" class="empty-state">没有匹配的歌曲，试试其他歌名或歌手。</p>
             <div v-if="library.state === 'ready' && !library.tracks.length" class="empty-state"><Music2 :size="32" :stroke-width="1.4" /><h3>歌单中还没有歌曲</h3><p>在 QQ 音乐中添加歌曲后刷新。</p></div>
             <CatalogPager v-if="library.state === 'ready'" :key="library.selected.id" :state="library.loadingMore ? 'loading' : library.error ? 'error' : 'ready'"
@@ -537,7 +567,7 @@ onUnmounted(() => {
       <SettingsPanel ref="settingsPanel" v-model:appearance="appearance" :demo="demo" @close="settingsDialog?.close()" @logout="logout" @connect="settingsDialog?.close(); library.connect()" @companion="showCompanion" @downloads="settingsDialog?.close(); openDownloads()" />
     </dialog>
 
-    <PlaylistDialog ref="playlistDialog" /><TrackActions ref="trackActions" @downloads="openDownloads" />
+    <PlaylistDialog ref="playlistDialog" /><TrackActions ref="trackActions" :play-from-list="library.view === 'playlist' ? playTrack : undefined" @downloads="openDownloads" />
 
     <CommandPalette v-if="paletteOpen" :commands="commands" @close="paletteOpen = false" @run="runCommand" />
   </div>

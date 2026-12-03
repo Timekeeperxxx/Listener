@@ -14,6 +14,8 @@ interface QueueOptions {
 export function createPlaybackQueue({ time, duration, notice, noticeError, generation, loadRestoredTrack }: QueueOptions) {
   const current = shallowRef<Track | null>(null)
   const queue = shallowRef<Track[]>([])
+  const session = ref(0)
+  const manuallyQueued = new Set<string>()
   const repeat = ref<'off' | 'all' | 'one'>('off')
   const shuffle = ref(false)
   const nextMid = ref<string | null>(null)
@@ -27,7 +29,13 @@ export function createPlaybackQueue({ time, duration, notice, noticeError, gener
   let restorePromise = Promise.resolve()
   let restoreFailure = ''
 
+  function startQueueSession() {
+    session.value++
+    manuallyQueued.clear()
+  }
+
   function clearOwner() {
+    startQueueSession()
     playbackOwner = null
     following = []
     restorePromise = Promise.resolve()
@@ -118,11 +126,51 @@ export function createPlaybackQueue({ time, duration, notice, noticeError, gener
     else if (following.includes(mid)) following = following.filter(id => id !== mid)
   }
 
+  function selectQueueTrack(track: Track, items?: Track[]) {
+    if (items) {
+      startQueueSession()
+      queue.value = [...new Map(items.map(item => [item.mid, item])).values()]
+    }
+    if (!queue.value.some(item => item.mid === track.mid)) queue.value = [...queue.value, track]
+    consumeNext(track.mid, !!items)
+    current.value = track
+  }
+
+  function appendToQueue(expected: number, items: Track[]): boolean {
+    if (expected !== session.value) return false
+    const seen = new Set(queue.value.map(track => track.mid))
+    const additions = items.filter(track => {
+      if (seen.has(track.mid)) return false
+      seen.add(track.mid)
+      return true
+    })
+    if (additions.length) {
+      queue.value = [...queue.value, ...additions]
+      void persistPlayback()
+    }
+    return true
+  }
+
+  function replaceActiveQueue(expected: number, items: Track[]): boolean {
+    if (expected !== session.value) return false
+    const sorted = new Map(items.map(track => [track.mid, track]))
+    // Preserve tracks explicitly queued while the playlist pages were loading.
+    const keep = new Set([current.value?.mid, nextMid.value, ...following, ...manuallyQueued])
+    for (const track of queue.value) {
+      if (keep.has(track.mid) && !sorted.has(track.mid)) sorted.set(track.mid, track)
+    }
+    if (current.value && !sorted.has(current.value.mid)) sorted.set(current.value.mid, current.value)
+    queue.value = [...sorted.values()]
+    void persistPlayback()
+    return true
+  }
+
   function enqueueMany(tracks: Track[], next: boolean) {
     const unique = [...new Map(tracks.map(track => [track.mid, track])).values()]
     const queued = new Set(queue.value.map(track => track.mid))
     const items = unique.filter(track => next ? track.mid !== current.value?.mid : !queued.has(track.mid))
     if (!items.length) { notice.value = '所选歌曲已在队列中。'; return }
+    for (const item of items) manuallyQueued.add(item.mid)
     if (next) {
       const mids = new Set(items.map(track => track.mid))
       const rest = queue.value.filter(track => !mids.has(track.mid))
@@ -162,12 +210,14 @@ export function createPlaybackQueue({ time, duration, notice, noticeError, gener
       current.value = track
       duration.value = track.duration
     }
+    manuallyQueued.add(track.mid)
     notice.value = next ? `已设为下一首：${track.title}` : `已加入播放队列：${track.title}`
     void persistPlayback()
   }
 
   function removeFromQueue(mid: string) {
     if (mid === current.value?.mid) return
+    manuallyQueued.delete(mid)
     queue.value = queue.value.filter(track => track.mid !== mid)
     consumeNext(mid)
     void persistPlayback()
@@ -186,13 +236,15 @@ export function createPlaybackQueue({ time, duration, notice, noticeError, gener
   }
 
   function clearQueue() {
+    startQueueSession()
     queue.value = current.value ? [current.value] : []
     setNext([])
     void persistPlayback()
   }
 
   return {
-    current, queue, currentIndex, repeat, shuffle, nextMid, restored,
+    current, queue, queueSession: computed(() => session.value), currentIndex, repeat, shuffle, nextMid, restored,
+    selectQueueTrack, appendToQueue, replaceActiveQueue,
     cycleRepeat, setShuffle, toggleShuffle, enqueue, enqueueMany, consumeNext, removeFromQueue, moveInQueue, clearQueue,
     clearOwner, markCheckpoint, persistProgressIfDue, persistPlayback, restorePlayback, flushPlayback,
   }

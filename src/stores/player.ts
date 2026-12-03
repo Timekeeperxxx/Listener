@@ -347,12 +347,7 @@ export const usePlayerStore = defineStore('player', () => {
     anchorMediaMs = undefined
     seekTarget = null
     playing.value = false
-    if (items) {
-      queue.value = [...new Map(items.map(item => [item.mid, item])).values()]
-    }
-    if (!queue.value.some(item => item.mid === track.mid)) queue.value = [...queue.value, track]
-    playbackQueue.consumeNext(track.mid, !!items)
-    current.value = track
+    playbackQueue.selectQueueTrack(track, items)
     time.value = Math.round(startAt * 1000)
     playbackQueue.markCheckpoint(time.value)
     resumePosition = startAt
@@ -643,7 +638,9 @@ export const usePlayerStore = defineStore('player', () => {
     navigator.mediaSession.setActionHandler('seekto', event => { if (event.seekTime !== undefined) seek(event.seekTime) })
   }
 
-  return { current, queue, playing, buffering, time, duration, quality, sourceState, playbackError, lyricState,
+  return { current, queue, queueSession: playbackQueue.queueSession, selectQueueTrack: playbackQueue.selectQueueTrack,
+    appendToQueue: playbackQueue.appendToQueue, replaceActiveQueue: playbackQueue.replaceActiveQueue,
+    playing, buffering, time, duration, quality, sourceState, playbackError, lyricState,
     lyricError, lyricWarnings, lyricLines, lyricMode, lyricTime, seekRevision, notice, noticeError, statusNotice, repeat, shuffle, settings, progress,
     trackOffset, trackOffsetError, updateTrackOffset, updateShortcuts, preloadState, preloadError, upcoming,
     visualActive, currentIndex, nextMid, restored, sleepDeadline, sleepAfterTrack, sleepRemaining, setSleepTimer, checkSleepTimer, pause,
