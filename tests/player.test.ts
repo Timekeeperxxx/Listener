@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { watch } from 'vue'
 import type { PlaybackSource, PlaybackState, RawLyrics, Track } from '../src/types'
@@ -35,6 +35,11 @@ const parsedLyrics: ParsedLyrics = { lines: [{ startTime: 40000, endTime: 50000,
   words: [{ word: 'Restored lyric', startTime: 40000, endTime: 50000 }],
   translatedLyric: '', romanLyric: '', isBG: false, isDuet: false,
 }], mode: 'line', warnings: [] }
+function mockPerformanceClock() {
+  const now = vi.spyOn(performance, 'now').mockReturnValue(0)
+  onTestFinished(() => now.mockRestore())
+  return now
+}
 function deferred<T>() {
   let resolve!: (value: T) => void
   let reject!: (error: Error) => void
@@ -139,6 +144,128 @@ describe('playback request ownership', () => {
       expect(cancelAnimationFrame).toHaveBeenCalledWith(1)
     } finally { stop(); player.reset(); now.mockRestore() }
   })
+  it('advances lyric frames between media samples, then anchors to the next real sample', async () => {
+    const { usePlayerStore } = await import('../src/stores/player')
+    const now = mockPerformanceClock()
+    api.lyricOffset.mockResolvedValueOnce(-25)
+    const player = usePlayerStore()
+    player.settings.lyricOffset = 100
+    await player.play(track(1))
+    const media = TestAudio.latest
+    media.currentTime = 10
+    expect(player.readLyricTime()).toBe(10075)
+    now.mockReturnValue(16)
+    expect(player.readLyricTime()).toBe(10091)
+    media.dispatchEvent(new Event('timeupdate'))
+    expect(player.time).toBe(10000)
+    now.mockReturnValue(30)
+    media.currentTime = 10.025
+    expect(player.readLyricTime()).toBe(10100)
+    now.mockReturnValue(46)
+    expect(player.readLyricTime()).toBe(10116)
+    player.reset()
+  })
+
+  it('scales lyric interpolation by playback rate and caps its lead and track end', async () => {
+    const { usePlayerStore } = await import('../src/stores/player')
+    const now = mockPerformanceClock()
+    const player = usePlayerStore()
+    await player.play(track(1))
+    const media = TestAudio.latest
+    media.playbackRate = 2
+    media.currentTime = 15
+    expect(player.readLyricTime()).toBe(15000)
+    now.mockReturnValue(16)
+    expect(player.readLyricTime()).toBe(15032)
+    now.mockReturnValue(300)
+    expect(player.readLyricTime()).toBeLessThanOrEqual(15120)
+    expect(player.readLyricTime()).toBeGreaterThanOrEqual(15032)
+    media.currentTime = 119.995
+    expect(player.readLyricTime()).toBe(119995)
+    now.mockReturnValue(316)
+    expect(player.readLyricTime()).toBe(120000)
+    player.reset()
+  })
+
+  it('freezes lyric interpolation during buffering and pause, and restarts from media time', async () => {
+    const { usePlayerStore } = await import('../src/stores/player')
+    const now = mockPerformanceClock()
+    const player = usePlayerStore()
+    await player.play(track(1))
+    const media = TestAudio.latest
+    media.currentTime = 3
+    expect(player.readLyricTime()).toBe(3000)
+    now.mockReturnValue(16)
+    expect(player.readLyricTime()).toBe(3016)
+
+    media.dispatchEvent(new Event('waiting'))
+    now.mockReturnValue(160)
+    expect(player.buffering).toBe(true)
+    expect(player.readLyricTime()).toBe(3000)
+    media.dispatchEvent(new Event('playing'))
+    expect(player.readLyricTime()).toBe(3000)
+    now.mockReturnValue(176)
+    expect(player.readLyricTime()).toBe(3016)
+
+    media.paused = true // The media flag can change before its pause event arrives.
+    expect(player.playing).toBe(true)
+    expect(player.readLyricTime()).toBe(3000)
+    media.dispatchEvent(new Event('pause'))
+    now.mockReturnValue(400)
+    expect(player.readLyricTime()).toBe(3000)
+    await player.toggle()
+    expect(player.readLyricTime()).toBe(3000)
+    now.mockReturnValue(416)
+    expect(player.readLyricTime()).toBe(3016)
+    player.reset()
+  })
+
+  it('waits for a ready playback source even if the media playing event has already fired', async () => {
+    const { usePlayerStore } = await import('../src/stores/player')
+    const now = mockPerformanceClock()
+    const player = usePlayerStore()
+    const media = TestAudio.latest
+    const playResult = deferred<void>()
+    const playingEvent = new Promise<void>(resolve => media.addEventListener('playing', () => resolve(), { once: true }))
+    vi.spyOn(media, 'play').mockImplementationOnce(() => {
+      media.paused = false
+      media.currentTime = 4
+      media.dispatchEvent(new Event('playing'))
+      return playResult.promise
+    })
+    const starting = player.play(track(1))
+    await playingEvent
+    expect(player.playing).toBe(true)
+    expect(player.sourceState).toBe('loading')
+    expect(player.readLyricTime()).toBe(4000)
+    now.mockReturnValue(16)
+    expect(player.readLyricTime()).toBe(4000)
+    playResult.resolve()
+    await starting
+    expect(player.readLyricTime()).toBe(4000)
+    now.mockReturnValue(32)
+    expect(player.readLyricTime()).toBe(4016)
+    player.reset()
+  })
+
+  it('starts a fresh lyric clock when reusing the audio element for another track at the same position', async () => {
+    const { usePlayerStore } = await import('../src/stores/player')
+    const now = mockPerformanceClock()
+    const player = usePlayerStore()
+    await player.play(track(1), undefined, 8)
+    const media = TestAudio.latest
+    expect(player.readLyricTime()).toBe(8000)
+    now.mockReturnValue(16)
+    expect(player.readLyricTime()).toBe(8016)
+    now.mockReturnValue(100)
+    await player.play(track(2), undefined, 8)
+    expect(TestAudio.latest).toBe(media)
+    expect(player.readLyricTime()).toBe(8000)
+    now.mockReturnValue(116)
+    expect(player.readLyricTime()).toBe(8016)
+    player.reset()
+  })
+
   it('the lyric clock keeps the restored paused position before audio is loaded', async () => {
     const { usePlayerStore } = await import('../src/stores/player')
     api.playback.mockResolvedValue(savedPlayback())
@@ -725,6 +852,7 @@ describe('playback request ownership', () => {
 
   it('applies per-song offsets to the lyric clock only after persistence succeeds', async () => {
     const { usePlayerStore } = await import('../src/stores/player')
+    mockPerformanceClock()
     api.lyricOffset.mockResolvedValueOnce(150)
     const player = usePlayerStore()
     await player.play(track(1))
@@ -786,9 +914,15 @@ describe('QQ automatic transitions', () => {
   const flush = async () => { for (let i = 0; i < 15; i++) await Promise.resolve() }
   it('starts the prepared track before the old track ends and keeps the lyric clock on the incoming audio', async () => {
     const { usePlayerStore } = await import('../src/stores/player')
+    const now = mockPerformanceClock()
     const player = usePlayerStore(); player.settings.smartMix = true
     await player.play(track(1), [track(1), track(2)])
-    const old = TestAudio.latest; old.currentTime = 60; old.dispatchEvent(new Event('timeupdate')); await flush()
+    const old = TestAudio.latest
+    old.currentTime = plan.input
+    expect(player.readLyricTime()).toBe(500)
+    now.mockReturnValue(16)
+    expect(player.readLyricTime()).toBe(516)
+    old.currentTime = 60; old.dispatchEvent(new Event('timeupdate')); await flush()
     expect(player.preloadState).toBe('ready')
     expect(api.qqMixPlan).toHaveBeenCalledWith(track(1), track(2))
     old.currentTime = 111; old.dispatchEvent(new Event('timeupdate')); await flush()
@@ -797,6 +931,11 @@ describe('QQ automatic transitions', () => {
     expect(graph.fade).toHaveBeenCalledWith(old, TestAudio.latest, { ...plan, rate: 1 }, 0, expect.any(Function))
     expect(TestAudio.latest.playbackRate).toBe(1)
     expect(TestAudio.latest.currentTime).toBe(0.5)
+    expect(player.readLyricTime()).toBe(500)
+    old.currentTime = 112
+    old.dispatchEvent(new Event('timeupdate'))
+    now.mockReturnValue(32)
+    expect(player.readLyricTime()).toBe(516)
     TestAudio.latest.currentTime = 2.5
     expect(player.readLyricTime()).toBe(2500)
     player.pause(); expect(graph.finish).toHaveBeenCalled(); expect(player.playing).toBe(false)
@@ -827,18 +966,26 @@ describe('QQ automatic transitions', () => {
   })
   it('keeps the lyric clock on the requested position until the media seek completes', async () => {
     const { usePlayerStore } = await import('../src/stores/player')
+    const now = mockPerformanceClock()
     const player = usePlayerStore()
     await player.play(track(1))
     const media = TestAudio.latest
     let actual = 10
     Object.defineProperty(media, 'currentTime', { configurable: true, get: () => actual, set: () => {} })
+    expect(player.readLyricTime()).toBe(10000)
+    now.mockReturnValue(16)
+    expect(player.readLyricTime()).toBe(10016)
     player.seek(42)
     expect(player.time).toBe(42000)
+    expect(player.readLyricTime()).toBe(42000)
+    now.mockReturnValue(96)
     expect(player.readLyricTime()).toBe(42000)
     actual = 42
     media.dispatchEvent(new Event('seeked'))
     expect(player.time).toBe(42000)
     expect(player.readLyricTime()).toBe(42000)
+    now.mockReturnValue(112)
+    expect(player.readLyricTime()).toBe(42016)
     player.reset()
   })
   it('seeks from a restored lyric page before loading the audio source', async () => {

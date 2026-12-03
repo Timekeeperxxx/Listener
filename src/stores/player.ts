@@ -54,6 +54,8 @@ export const usePlayerStore = defineStore('player', () => {
   let lastUiFrame = 0
   let recorded = false
   let seekTarget: { seconds: number; until: number } | null = null
+  let anchorMediaMs: number | undefined
+  let anchorPerfNow = 0
   let saveTimer: ReturnType<typeof setTimeout> | undefined
   let settingsSave = Promise.resolve()
   let qualityRevision = 0
@@ -113,16 +115,34 @@ export const usePlayerStore = defineStore('player', () => {
     }
     return seekTarget.seconds * 1000
   }
+  function mediaPositionMs(interpolate: boolean) {
+    const mediaMs = audio.currentTime * 1000
+    if (!playing.value || buffering.value || sourceState.value !== 'ready' || audio.paused || audio.seeking || audio.ended) {
+      anchorMediaMs = undefined
+      return mediaMs
+    }
+    const now = performance.now()
+    if (mediaMs !== anchorMediaMs) {
+      anchorMediaMs = mediaMs
+      anchorPerfNow = now
+    }
+    if (!interpolate) return mediaMs
+    // WebKit can report the same media timestamp across several animation frames.
+    // Stop extrapolating after 120 ms if the next media sample never arrives.
+    const elapsed = Math.max(0, now - anchorPerfNow) * audio.playbackRate
+    const endMs = duration.value > 0 ? duration.value * 1000 : Infinity
+    return Math.min(endMs, mediaMs + Math.max(-120, Math.min(120, elapsed)))
+  }
   function syncTime() {
     const target = activeSeekTarget()
     if (target !== null) { time.value = Math.round(target); return }
-    if (audio.getAttribute('src')) time.value = Math.round(audio.currentTime * 1000)
+    if (audio.getAttribute('src')) time.value = Math.round(mediaPositionMs(false))
   }
   // Lyrics read the media clock inside their own animation frame. Keeping that
   // clock out of Vue avoids rendering the whole player for every lyric frame.
   function readLyricTime() {
     const target = activeSeekTarget()
-    const position = target ?? (audio.getAttribute('src') ? audio.currentTime * 1000 : time.value)
+    const position = target ?? (audio.getAttribute('src') ? mediaPositionMs(true) : time.value)
     return Math.max(0, Math.round(position + settings.value.lyricOffset + trackOffset.value))
   }
   function tick(now: number) {
@@ -190,8 +210,12 @@ export const usePlayerStore = defineStore('player', () => {
     })
     element.addEventListener('seeked', () => {
       if (element !== audio) return
+      anchorMediaMs = undefined
       seekTarget = null
       syncTime()
+    })
+    element.addEventListener('ratechange', () => {
+      if (element === audio) anchorMediaMs = undefined
     })
     element.addEventListener('timeupdate', () => {
       if (element !== audio) return
@@ -213,7 +237,9 @@ export const usePlayerStore = defineStore('player', () => {
       if (element === audio && Number.isFinite(audio.duration)) duration.value = audio.duration
     })
     element.addEventListener('waiting', () => {
-      if (element === audio) buffering.value = true
+      if (element !== audio) return
+      anchorMediaMs = undefined
+      buffering.value = true
     })
     element.addEventListener('canplay', () => {
       if (element === audio) buffering.value = false
@@ -298,6 +324,7 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   function onPlaying() {
+    anchorMediaMs = undefined
     playing.value = true
     buffering.value = false
     playbackError.value = ''
@@ -317,6 +344,7 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   function selectTrack(track: Track, items: Track[] | undefined, startAt: number, request: number, lyrics?: LyricsRequest) {
+    anchorMediaMs = undefined
     seekTarget = null
     playing.value = false
     if (items) {
@@ -349,6 +377,7 @@ export const usePlayerStore = defineStore('player', () => {
     quality.value = source.quality
     localSource.value = source.local === true
     sourceState.value = 'ready'
+    mediaPositionMs(false)
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: track.artist, album: track.album,
         artwork: track.cover ? [{ src: track.cover, sizes: '500x500', type: 'image/jpeg' }] : [] })
@@ -425,6 +454,7 @@ export const usePlayerStore = defineStore('player', () => {
 
   function seek(seconds: number) {
     if (!current.value || !Number.isFinite(seconds)) return
+    anchorMediaMs = undefined
     cancelRadio()
     if (transitions.blendStarting) cancelPreparation()
     stopBlend()

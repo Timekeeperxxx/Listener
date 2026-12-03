@@ -70,14 +70,17 @@ class FrameSyncedLyricPlayer extends LyricPlayer {
 
   protected override buildLyricGroups() {
     super.buildLyricGroups()
+    const lineTimed = this._getIsNonDynamic()
     for (const group of this.currentLyricGroups) {
       group.element.classList.add('listener-lyric-row')
-      if (this._getIsNonDynamic()) {
-        const setTransform = group.setTransform.bind(group)
-        group.setTransform = (top, immediate, delay, active, opacity, blur) =>
-          setTransform(top, immediate, delay, active, opacity === .2 ? .43 : opacity, blur)
-        continue
+      const setTransform = group.setTransform.bind(group)
+      group.setTransform = (top, immediate, delay, active, opacity, blur) => {
+        // AMLL sets blur to zero for the focused line and while browsing.
+        const rowBlur = blur > 0 ? Math.min(4.8, blur * .85) : 0
+        const rowOpacity = lineTimed && opacity === .2 ? .43 : opacity
+        setTransform(top, immediate, delay, active, rowOpacity, rowBlur)
       }
+      if (lineTimed) continue
       for (const line of [group.mainLine, group.bgLine]) {
         if (!line) continue
         const rebuild = line.rebuildElement.bind(line)
@@ -240,7 +243,8 @@ onMounted(() => {
       renderer.setCurrentTime(time)
       if (recenter) renderer.calcLayout(LayoutReason.ConfigChange)
       updateScrollbar(now)
-      renderer.update(now - previous)
+      // A suspended frame can span seconds. Limit the spring step, independently of song time.
+      renderer.update(Math.min(50, Math.max(0, now - previous)))
       previous = now
       frame = requestAnimationFrame(draw)
     }
@@ -269,7 +273,7 @@ onUnmounted(() => {
 }
 .synced-lyrics :deep(.listener-lyric-row [class*="_gradientMask"]) {
   --bright-mask-alpha: 1;
-  --dark-mask-alpha: .41;
+  --dark-mask-alpha: .42;
 }
 .synced-lyrics :deep(.listener-lyric-row [class*="_lyricSubLine"]) { opacity: .5; }
 .synced-lyrics :deep(.listener-lyric-row [class*="_gradientMask"] > [class*="_lyricSubLine"]) { opacity: .76; }

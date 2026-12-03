@@ -5,6 +5,7 @@ import '@applemusic-like-lyrics/core/style.css'
 import { AudioLines, RefreshCw, Music2 } from '@lucide/vue'
 import { errorMessage } from '../lib/api'
 import { lyricAlbum } from '../lib/lyric-album-cache'
+import { paintLyricAmbient } from '../lib/lyric-ambient'
 import { useLibraryStore } from '../stores/library'
 import { usePlayerStore } from '../stores/player'
 import CoverArt from './CoverArt.vue'
@@ -21,7 +22,24 @@ const reducedMotion = ref(motionQuery.matches)
 const updateMotion = () => { reducedMotion.value = motionQuery.matches }
 onMounted(() => motionQuery.addEventListener('change', updateMotion))
 onUnmounted(() => motionQuery.removeEventListener('change', updateMotion))
-const animationEnabled = computed(() => !!player.current && player.settings.animatedBackground && !reducedMotion.value)
+const coverFrame = ref<HTMLElement>()
+const ambientCanvas = ref<HTMLCanvasElement>()
+const hasTexture = ref(false)
+let attemptedCover = ''
+watch(() => player.current?.cover, () => {
+  attemptedCover = ''
+  hasTexture.value = false
+}, { flush: 'sync' })
+function updateAmbient() {
+  const cover = player.current?.cover
+  if (!player.visualActive || !cover || attemptedCover === cover || !ambientCanvas.value) return
+  const image = coverFrame.value?.querySelector('img')
+  if (image?.getAttribute('src') !== cover || !image.complete || !image.naturalWidth) return
+  attemptedCover = cover
+  hasTexture.value = paintLyricAmbient(ambientCanvas.value, image)
+}
+watch(() => player.visualActive, updateAmbient, { flush: 'post' })
+const animationEnabled = computed(() => hasTexture.value && player.settings.animatedBackground && !reducedMotion.value)
 const album = ref<CatalogAlbum | null>(null)
 const albumError = ref('')
 function releaseYear(value: string): string {
@@ -76,14 +94,16 @@ function lineClick(event: LyricLineMouseEvent) {
 
 <template>
   <section class="lyrics-scene" :style="{ '--lyric-font-scale': player.settings.lyrics.fontScale / 100 }"
-    :class="{ 'has-track': !!player.current, 'has-cover': !!player.current?.cover, 'ambient-motion': animationEnabled, 'ambient-visible': player.visualActive }"
+    :class="{ 'ambient-motion': animationEnabled, 'ambient-visible': player.visualActive }"
     aria-label="正在播放与歌词">
-    <div class="lyric-ambient" :style="player.current?.cover ? { backgroundImage: `url('${player.current.cover}')` } : {}"></div>
-    <div class="lyric-shade"></div>
+    <div class="lyric-ambient" aria-hidden="true">
+      <canvas v-show="hasTexture" ref="ambientCanvas" width="1" height="1" class="lyric-ambient-art"></canvas>
+    </div>
+    <div class="lyric-shade" aria-hidden="true"></div>
     <div v-if="player.current" class="now-playing-layout">
       <div class="now-playing-record">
-        <div class="now-playing-cover">
-          <CoverArt :src="player.current.cover" :alt="player.current.album" class="large-cover" />
+        <div ref="coverFrame" class="now-playing-cover" @load.capture="updateAmbient">
+          <CoverArt :key="player.current.cover" :src="player.current.cover" :alt="player.current.album" class="large-cover" />
           <span v-if="releaseLabel" class="cover-release" :title="`发行时间 ${album?.publishDate ?? ''}`">{{ releaseLabel }}</span>
         </div>
         <div class="now-playing-meta"><h1 :title="player.current.title">{{ player.current.title }}</h1><p><template v-for="(name, index) in artistNames(player.current)" :key="name"><span v-if="index"> / </span><button class="metadata-link" @click="$emit('artist', name, player.current)">{{ name }}</button></template></p><p v-if="albumName" class="now-playing-album" :title="albumName"><button v-if="albumMid" class="metadata-link now-playing-album-name" @click="emit('album', albumMid)">{{ albumName }}</button><span v-else class="now-playing-album-name">{{ albumName }}</span></p></div>
@@ -112,7 +132,7 @@ function lineClick(event: LyricLineMouseEvent) {
 </template>
 
 <style scoped>
-.lyric-album-error { margin: 6px 0; font-size: 12px; color: #ffd3cb; }
+.lyric-album-error { margin: 6px 0; font-size: 12px; color: color-mix(in srgb, var(--error-ink) 26%, white); }
 .lyrics-scene:not(.ambient-visible) :deep(.spinning),
 .lyrics-scene:not(.ambient-visible) .pulse-soft { animation-play-state: paused; }
 </style>

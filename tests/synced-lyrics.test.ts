@@ -89,6 +89,27 @@ describe('lyric frame ownership', () => {
     expect(renderer.update).toHaveBeenCalledTimes(60)
     expect(frames.size).toBe(1)
   })
+  it('bounds animation steps across delayed frames and restores the live song position after hiding', async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(100)
+    const { props, readTime, renderer } = mount()
+    draw(98) // A frame timestamp can precede the performance.now() sampled at mount.
+    draw(114)
+    readTime.mockReturnValue(48000)
+    draw(5600)
+    expect(renderer.update.mock.calls).toEqual([[0], [16], [50]])
+    expect(renderer.setCurrentTime).toHaveBeenLastCalledWith(48000)
+
+    props.active = false
+    await nextTick()
+    expect(frames.size).toBe(0)
+    clock.mockReturnValue(12000)
+    readTime.mockReturnValue(54400)
+    props.active = true
+    await nextTick()
+    expect(renderer.setCurrentTime).toHaveBeenLastCalledWith(54400, true)
+    draw(12017)
+    expect(renderer.update).toHaveBeenLastCalledWith(17)
+  })
   it('coalesces input into one direct scroll layout per frame and fades its position indicator', () => {
     vi.spyOn(performance, 'now').mockReturnValue(0)
     const { renderer, host } = mount(false)
