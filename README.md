@@ -2,7 +2,7 @@
 
 Listener 是一款接入 QQ 音乐的轻量播放器，支持 macOS 和 iPhone。macOS 版使用 Tauri 2、Vue 3 和 AMLL 歌词渲染。iPhone 版使用原生 SwiftUI、系统 Liquid Glass 和 AVPlayer。两端共享负责 QQ 音乐接口和本地资料库的 Rust 核心。
 
-[下载 macOS DMG 或 iPhone IPA](https://github.com/Timekeeperxxx/Listener/releases/latest) · [0.6.1 更新说明](docs/releases/0.6.1.md) · [构建 iPhone 版](#原生-iphone-项目)
+[下载 macOS 0.7.0（Apple Silicon）](https://github.com/Timekeeperxxx/Listener/releases/download/v0.7.0/Listener_0.7.0_aarch64.dmg) · [下载 iPhone 0.7.0（IPA）](https://github.com/Timekeeperxxx/Listener/releases/download/v0.7.0/Listener_0.7.0_iOS_Native.ipa) · [0.7.0 更新说明](docs/releases/0.7.0.md) · [构建 iPhone 版](#原生-iphone-项目)
 
 ## 界面截图
 
@@ -35,7 +35,7 @@ Listener 是一款接入 QQ 音乐的轻量播放器，支持 macOS 和 iPhone�
 - 点击虚化的歌词可先展开清晰歌词，iPhone 同时显示进度条。再点清晰的歌词可以跳到该句。iPhone 的封面页还会显示当前句和下一句。
 - 歌词字号、行距、译文、音译偏好持久保存；支持全局及每首歌独立的时间微调。
 - 菜单栏播放控制、可配置全局快捷键、关窗后台播放、媒体键、迷你播放器及桌面歌词。
-- macOS 的「设置 → 外观」支持跟随系统、浅色和深色。跟随系统时，系统外观切换会立即反映在 Listener 中。
+- macOS 的「设置 → 通用与外观」支持跟随系统、浅色和深色。跟随系统时，系统外观切换会立即反映在 Listener 中。
 - 定时停止、歌词缓存容量限制及清理、本机存储用量、应用内检查更新与签名校验。
 
 ## 开发
