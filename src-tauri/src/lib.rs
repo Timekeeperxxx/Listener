@@ -87,6 +87,7 @@ pub fn run() {
             desktop::quit_app,
             updates::check_app_update,
             updates::install_app_update,
+            commands::get_search_suggestions,
             commands::get_search_tracks,
             commands::get_search_playlists,
             commands::get_daily_recommendation,

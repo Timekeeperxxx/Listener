@@ -2,7 +2,7 @@ use crate::{
     auth::Credentials,
     error::{AppError, Result},
     models::*,
-    qq::{check_code, image_url, map_track, number, text, QqMusic},
+    qq::{check_code, check_status, image_url, map_track, number, text, QqMusic},
 };
 use reqwest::header;
 use serde_json::{json, Value};
@@ -93,6 +93,29 @@ fn page<T>(items: Vec<T>, total: u64, offset: u64) -> Result<CatalogPage<T>> {
 }
 
 impl QqMusic {
+    pub async fn search_suggestions(
+        &self,
+        auth: Option<&Credentials>,
+        keyword: &str,
+    ) -> Result<SearchSuggestions> {
+        let keyword = keyword.trim();
+        if keyword.is_empty() || keyword.chars().count() > 100 {
+            return Err(AppError::new(
+                "INVALID_QUERY",
+                "请输入 1–100 个字的搜索内容。",
+            ));
+        }
+        let mut request = self
+            .client
+            .get("https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg")
+            .query(&[("key", keyword), ("format", "json")]);
+        if let Some(auth) = auth {
+            request = request.header(header::COOKIE, auth.cookie_header());
+        }
+        let body = request.send().await?.error_for_status()?.json().await?;
+        parse_suggestions(&body)
+    }
+
     pub async fn search_tracks_page(
         &self,
         auth: Option<&Credentials>,
@@ -468,9 +491,118 @@ pub(crate) fn search_page<T>(items: Vec<T>, data: &Value, offset: u64) -> Result
     })
 }
 
+fn suggestion_item(item: &Value) -> Result<SearchSuggestion> {
+    let mid = item["mid"]
+        .as_str()
+        .ok_or_else(|| AppError::protocol("suggestion.mid"))?;
+    validate_mid(mid).map_err(|_| AppError::protocol("suggestion.mid"))?;
+    let name = item["name"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| AppError::protocol("suggestion.name"))?;
+    Ok(SearchSuggestion {
+        mid: mid.to_owned(),
+        name: name.to_owned(),
+    })
+}
+
+fn parse_suggestions(body: &Value) -> Result<SearchSuggestions> {
+    check_code(body)?;
+    check_status(body, "subcode")?;
+    let credited = |path| {
+        array(body, path)?
+            .iter()
+            .map(|item| {
+                Ok(CreditedSuggestion {
+                    item: suggestion_item(item)?,
+                    credit: item["singer"]
+                        .as_str()
+                        .ok_or_else(|| AppError::protocol("suggestion.singer"))?
+                        .to_owned(),
+                })
+            })
+            .collect::<Result<Vec<_>>>()
+    };
+    Ok(SearchSuggestions {
+        songs: credited("/data/song/itemlist")?,
+        artists: array(body, "/data/singer/itemlist")?
+            .iter()
+            .map(suggestion_item)
+            .collect::<Result<_>>()?,
+        albums: credited("/data/album/itemlist")?,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn smartbox() -> Value {
+        json!({"code":0,"subcode":0,"data":{
+            "song":{"itemlist":[{"id":"212877900","mid":"001J5QJL1pRQYB","name":"等你下课 (with 杨瑞代)","singer":"周杰伦"}]},
+            "singer":{"itemlist":[{"mid":"0025NhlN2yWrP4","name":"周杰伦"}]},
+            "album":{"itemlist":[{"mid":"0024bjiL2aocxT","name":"十一月的萧邦","singer":"周杰伦"}]}
+        }})
+    }
+
+    #[test]
+    fn suggestions_keep_qq_mids_names_and_credits() {
+        let result = serde_json::to_value(parse_suggestions(&smartbox()).unwrap()).unwrap();
+        assert_eq!(
+            result,
+            json!({
+                "songs":[{"mid":"001J5QJL1pRQYB","name":"等你下课 (with 杨瑞代)","credit":"周杰伦"}],
+                "artists":[{"mid":"0025NhlN2yWrP4","name":"周杰伦"}],
+                "albums":[{"mid":"0024bjiL2aocxT","name":"十一月的萧邦","credit":"周杰伦"}]
+            })
+        );
+    }
+
+    #[test]
+    fn suggestions_accept_empty_lists_and_reject_malformed_groups_or_missing_mids() {
+        let mut response = smartbox();
+        response["data"]["song"]["itemlist"] = json!([]);
+        response["data"]["album"]["itemlist"] = json!([]);
+        let result = parse_suggestions(&response).unwrap();
+        assert!(result.songs.is_empty() && result.albums.is_empty());
+        assert_eq!(result.artists[0].mid, "0025NhlN2yWrP4");
+        response["data"]["song"]["itemlist"] = json!(null);
+        assert_eq!(
+            parse_suggestions(&response).unwrap_err().code,
+            "QQ_RESPONSE_CHANGED"
+        );
+        let mut no_mid = smartbox();
+        no_mid["data"]["song"]["itemlist"][0]["mid"] = json!(null);
+        assert_eq!(
+            parse_suggestions(&no_mid).unwrap_err().code,
+            "QQ_RESPONSE_CHANGED"
+        );
+    }
+
+    #[test]
+    fn suggestions_surface_upstream_errors_and_recognize_expiry_before_parsing_data() {
+        let error = parse_suggestions(&json!({"code":40000})).unwrap_err();
+        assert_eq!(error.code, "QQ_REQUEST_FAILED");
+        assert!(error.message.contains("40000"));
+        let error = parse_suggestions(&json!({"code":0,"subcode":301})).unwrap_err();
+        assert_eq!(error.code, "AUTH_EXPIRED");
+    }
+
+    #[tokio::test]
+    #[ignore = "accesses the public QQ Music suggestion service"]
+    async fn live_search_suggestions() {
+        let result = QqMusic::new()
+            .unwrap()
+            .search_suggestions(None, "周杰伦")
+            .await
+            .unwrap();
+        assert!(result
+            .artists
+            .iter()
+            .any(|item| item.name == "周杰伦" && item.mid == "0025NhlN2yWrP4"));
+        assert!(!result.songs.is_empty() && !result.albums.is_empty());
+    }
+
     #[test]
     fn search_envelope_uses_module_key() {
         let value = json!({SEARCH_MODULE:{"module":SEARCH_MODULE}});

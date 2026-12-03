@@ -1,5 +1,5 @@
 import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core'
-import type { ArtistSongOrder, Chart, DailyRecommendation, DesktopSongRecommendation, PlaylistMutation } from '../types'
+import type { ArtistSongOrder, Chart, DailyRecommendation, DesktopSongRecommendation, PlaylistMutation, SearchSuggestions } from '../types'
 import type { QqMixPlan } from './qq-automix'
 import type { DesktopStatus, SavedCatalog, StorageUsage, UpdateInfo, AlbumDetail, ArtistDetail, ArtistRef, CatalogAlbum, CatalogPage, AppSettings, Download, Library, LoginPoll, LoginQr, Playlist, PlaylistPage, PlaybackSource, PlaybackState, Profile, RawLyrics, Track } from '../types'
 
@@ -34,6 +34,7 @@ export const api = {
   albumMeta: (mid: string) => call<CatalogAlbum>('get_album_meta', { mid }),
   albumDetail: (mid: string) => call<AlbumDetail>('get_album_detail', { mid }),
   catalogTrack: (mid: string) => call<Track>('get_catalog_track', { mid }),
+  searchSuggestions: (keyword: string) => call<SearchSuggestions>('get_search_suggestions', { keyword }),
   searchTracks: (keyword: string, offset: number) => call<CatalogPage<Track>>('get_search_tracks', { keyword, offset }),
   searchPlaylists: (keyword: string, offset: number) => call<CatalogPage<Playlist>>('get_search_playlists', { keyword, offset }),
   searchHistory: () => call<string[]>('get_search_history'),

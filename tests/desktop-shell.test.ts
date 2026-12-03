@@ -45,6 +45,15 @@ afterEach(() => { app.unmount(); root.remove(); vi.restoreAllMocks(); localStora
 const button = (selector: string) => root.querySelector<HTMLButtonElement>(selector)!
 
 describe('desktop window navigation', () => {
+  it('shows the new account’s search history in the top bar with settings mounted', async () => {
+    vi.spyOn(api, 'searchHistory').mockResolvedValue(['新账户的搜索'])
+    library.profile = { uin: 'account-b', nickname: 'B', avatar: '' }
+    await flush()
+    root.querySelector<HTMLInputElement>('.search-box input')!.focus()
+    await flush()
+    expect(root.querySelector('[role=listbox] [role=option]')?.textContent).toContain('新账户的搜索')
+  })
+
   it('opens real account playlists in one click and returns to the actual previous section', async () => {
     expect([...root.querySelectorAll('.sidebar-playlist')].map(item => item.textContent?.trim())).toEqual(['自建歌单', '收藏歌单'])
     button('[title="最近播放"]').click(); await flush()

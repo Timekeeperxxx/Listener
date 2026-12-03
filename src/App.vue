@@ -24,6 +24,7 @@ import TrackActions from './components/TrackActions.vue'
 import PlayerDock from './components/PlayerDock.vue'
 import CatalogView from './components/CatalogView.vue'
 import SearchView from './components/SearchView.vue'
+import TopbarSearch from './components/TopbarSearch.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import { useSearchStore } from './stores/search'
 import { useSavedCatalogStore } from './stores/saved-catalog'
@@ -71,7 +72,7 @@ let unlistenDownload: UnlistenFn | undefined
 let stopCompanions: (() => void) | undefined
 let renewalTimer: ReturnType<typeof setInterval> | undefined
 const scene = ref<'library' | 'lyrics'>('library')
-const searchInput = ref<HTMLInputElement>()
+const searchInput = ref<InstanceType<typeof TopbarSearch>>()
 const contentScroll = ref<HTMLElement>()
 const globalQuery = ref('')
 const favoriteFilter = ref('')
@@ -263,10 +264,9 @@ function createPlaylist() {
   if (!library.profile) { void library.connect(); return }
   void playlistDialog.value?.open('create')
 }
-async function search() {
-  if (localSearch.value) return
-  if (!library.profile) { await library.connect(); return }
-  setScene('library'); library.search(globalQuery.value)
+function searchSong(query: string) {
+  if (searchStore.kind !== 'songs') void searchStore.search(query, 'songs')
+  searchTerm(query)
 }
 async function playTrack(track: Track) { await player.play(track, displayedTracks.value) }
 async function playAll(shuffled = false) {
@@ -324,7 +324,6 @@ function clearSearch() {
   if (library.view === 'search') library.search('')
   searchInput.value?.focus()
 }
-function escapeSearch() { if (searchText.value) clearSearch(); else searchInput.value?.blur() }
 let pointerButton: Element | null = null
 function rememberPointer(event: PointerEvent) {
   pointerButton = event.target instanceof Element ? event.target.closest('.topbar button,.player-dock button,.lyrics-toolbar button') : null
@@ -441,7 +440,9 @@ onUnmounted(() => {
           <header class="topbar" data-tauri-drag-region>
             <button v-if="library.view !== 'library'" class="topbar-back" :title="`返回${backLabel}`" @click="goBack"><ChevronLeft :size="17"/><span>返回{{ backLabel }}</span></button>
             <span v-else class="topbar-drag" data-tauri-drag-region></span>
-            <div class="topbar-actions"><span v-if="demo" class="demo-badge" title="网页演示不连接真实 QQ 账户">网页演示</span><form class="search-box" role="search" @submit.prevent="search"><Search :size="15"/><input ref="searchInput" v-model="searchText" :placeholder="localSearch ? '筛选我的收藏' : '搜索音乐'" :aria-label="localSearch ? '筛选我的收藏' : '搜索全部音乐'" title="搜索（⌘F）" maxlength="100" @keydown.esc.stop.prevent="escapeSearch"/><button v-if="searchText" type="button" class="search-clear" aria-label="清除搜索内容" @click="clearSearch"><X :size="14" /></button><button type="button" class="jump-shortcut" aria-label="打开快速跳转" title="快速跳转（⌘K）" @click="paletteOpen = true"><kbd>⌘ K</kbd></button></form><button class="icon-button theme-toggle" :aria-label="theme === 'light' ? '切换夜间模式' : '切换日间模式'" @click="toggleTheme"><Moon v-if="theme === 'light'" :size="18"/><Sun v-else :size="18"/></button><button class="account-menu" :aria-label="library.profile ? '账户与设置' : '登录 QQ 音乐'" :title="library.profile?.nickname || '登录 QQ 音乐'" @click="library.profile ? showSettings() : library.connect()"><img v-if="library.profile?.avatar" :src="library.profile.avatar" alt=""/><QrCode v-else :size="18"/></button></div>
+            <div class="topbar-actions"><span v-if="demo" class="demo-badge" title="网页演示不连接真实 QQ 账户">网页演示</span><TopbarSearch ref="searchInput" v-model="searchText" :local="localSearch" :owner="library.profile?.uin" :demo="demo"
+              @search="searchTerm" @song="searchSong" @artist="mid => openCatalog('artist', mid)" @album="mid => openCatalog('album', mid)"
+              @clear="clearSearch" @jump="paletteOpen = true"/><button class="icon-button theme-toggle" :aria-label="theme === 'light' ? '切换夜间模式' : '切换日间模式'" @click="toggleTheme"><Moon v-if="theme === 'light'" :size="18"/><Sun v-else :size="18"/></button><button class="account-menu" :aria-label="library.profile ? '账户与设置' : '登录 QQ 音乐'" :title="library.profile?.nickname || '登录 QQ 音乐'" @click="library.profile ? showSettings() : library.connect()"><img v-if="library.profile?.avatar" :src="library.profile.avatar" alt=""/><QrCode v-else :size="18"/></button></div>
           </header>
           <div class="content-body">
           <div v-if="library.profile?.offline" class="inline-warning offline-banner">当前离线，只能播放已下载歌曲和查看本地记录。<button class="text-button" @click="library.initialize">重新连接</button></div>

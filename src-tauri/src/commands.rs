@@ -280,6 +280,16 @@ pub(crate) async fn save_settings(
 }
 
 #[tauri::command]
+pub(crate) async fn get_search_suggestions(
+    window: WebviewWindow,
+    state: Storage<'_>,
+    keyword: String,
+) -> Result<SearchSuggestions> {
+    main_window(&window)?;
+    listener_core::get_search_suggestions(&state, &state.snapshot()?, keyword).await
+}
+
+#[tauri::command]
 pub(crate) async fn get_search_tracks(
     window: WebviewWindow,
     state: Storage<'_>,

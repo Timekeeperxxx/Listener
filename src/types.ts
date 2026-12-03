@@ -20,6 +20,12 @@ export interface Track {
   albumMid?: string
 }
 
+export interface SearchSuggestions {
+  songs: { mid: string; name: string; credit: string }[]
+  artists: { mid: string; name: string }[]
+  albums: { mid: string; name: string; credit: string }[]
+}
+
 export interface ArtistRef { mid: string; name: string; image: string }
 export interface CatalogAlbum {
   mid: string

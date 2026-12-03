@@ -723,6 +723,18 @@ pub fn get_settings(state: &AppState) -> Result<Settings> {
     state.db.settings()
 }
 
+pub async fn get_search_suggestions(
+    state: &AppState,
+    snapshot: &Snapshot,
+    keyword: String,
+) -> Result<SearchSuggestions> {
+    state
+        .run_read_at(snapshot, async |auth| {
+            state.qq.search_suggestions(Some(&auth), &keyword).await
+        })
+        .await
+}
+
 pub async fn get_search_tracks(
     state: &AppState,
     snapshot: &Snapshot,

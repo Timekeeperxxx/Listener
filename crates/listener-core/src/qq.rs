@@ -457,9 +457,13 @@ impl QqMusic {
 }
 
 pub(crate) fn check_code(value: &Value) -> Result<()> {
-    let code = value["code"]
+    check_status(value, "code")
+}
+
+pub(crate) fn check_status(value: &Value, field: &str) -> Result<()> {
+    let code = value[field]
         .as_i64()
-        .ok_or_else(|| AppError::protocol("code"))?;
+        .ok_or_else(|| AppError::protocol(field))?;
     match code {
         0 => Ok(()),
         301 | 1000 | 1005 | 20001 | 104400 | 104401 => Err(AppError::new(

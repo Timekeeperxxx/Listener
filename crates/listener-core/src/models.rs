@@ -38,6 +38,26 @@ pub struct ArtistRef {
     pub image: String,
 }
 
+#[derive(Debug, Serialize)]
+pub struct SearchSuggestion {
+    pub mid: String,
+    pub name: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CreditedSuggestion {
+    #[serde(flatten)]
+    pub item: SearchSuggestion,
+    pub credit: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SearchSuggestions {
+    pub songs: Vec<CreditedSuggestion>,
+    pub artists: Vec<SearchSuggestion>,
+    pub albums: Vec<CreditedSuggestion>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogAlbum {
