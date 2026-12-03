@@ -391,6 +391,11 @@
 .track-row:hover { background: var(--wash); }
 .track-row.track-current { background: var(--wash); }
 .track-row.selected { background: var(--wash); border-bottom-color: transparent; }
+.track-row.track-located { background: linear-gradient(var(--wash), var(--wash)), var(--wash); }
+.locate-track { flex: none; }
+@media (max-width: 980px) {
+  .locate-track span { display: none; }
+}
 .track-title {
   overflow: hidden;
   text-overflow: ellipsis;

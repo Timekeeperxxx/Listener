@@ -1,4 +1,4 @@
-import { nextTick, onScopeDispose, watch, type Ref } from 'vue'
+import { nextTick, onScopeDispose, ref, watch, type Ref } from 'vue'
 
 // A returning playlist or catalog can grow after its first render as pages load.
 export function useViewScroll(container: Ref<HTMLElement | undefined>, viewKey: () => string) {
@@ -7,6 +7,13 @@ export function useViewScroll(container: Ref<HTMLElement | undefined>, viewKey: 
   let returning = false
   let forgetPrevious = false
   let revision = 0
+  const showBackToTop = ref(false)
+  function updatePosition() { showBackToTop.value = (container.value?.scrollTop ?? 0) > 480 }
+  watch(container, (el, _, onCleanup) => {
+    updatePosition()
+    el?.addEventListener('scroll', updatePosition, { passive: true })
+    onCleanup(() => el?.removeEventListener('scroll', updatePosition))
+  }, { flush: 'post' })
   function cancel() { revision++; observer?.disconnect(); observer = undefined }
   watch(viewKey, async (key, previous) => {
     const el = container.value
@@ -21,6 +28,7 @@ export function useViewScroll(container: Ref<HTMLElement | undefined>, viewKey: 
     if (job !== revision) return
     function restore() {
       el!.scrollTop = top
+      updatePosition()
       if (el!.scrollTop >= top - 1) cancel()
     }
     if (top && el.firstElementChild) {
@@ -31,6 +39,11 @@ export function useViewScroll(container: Ref<HTMLElement | undefined>, viewKey: 
   })
   onScopeDispose(cancel)
   return {
+    showBackToTop,
+    backToTop() {
+      cancel()
+      container.value?.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    },
     returning() { returning = true },
     reset() { cancel(); positions.clear(); returning = false; forgetPrevious = true },
     cancel,

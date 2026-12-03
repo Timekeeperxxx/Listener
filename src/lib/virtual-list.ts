@@ -51,7 +51,7 @@ export function useVirtualList<T>(items: () => T[], root: Ref<HTMLElement | unde
     })
   }, { flush: 'post' })
 
-  async function scrollToIndex(index: number, focus = false) {
+  async function scrollToIndex(index: number, focus = false, block: ScrollLogicalPosition = 'nearest') {
     if (index < 0 || index >= items().length) return
     const scroller = viewport()
     if (enabled.value && scroller) {
@@ -63,7 +63,7 @@ export function useVirtualList<T>(items: () => T[], root: Ref<HTMLElement | unde
       await nextTick()
     }
     const row = root.value?.querySelector<HTMLElement>(`[data-list-index="${index}"]`)
-    row?.scrollIntoView({ block: 'nearest' })
+    row?.scrollIntoView({ block })
     if (focus) row?.focus({ preventScroll: true })
   }
 

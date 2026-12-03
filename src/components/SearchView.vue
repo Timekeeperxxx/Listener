@@ -32,7 +32,7 @@ function select(kind: SearchKind) { void search.search(props.keyword, kind) }
       <div v-else-if="search.kind === 'artists'" class="artist-grid"><button v-for="artist in search.results.artists" :key="artist.mid" class="artist-card" :aria-label="`查看歌手 ${artist.name}`" @click="emit('artist', artist.mid)"><CoverArt :src="artist.image" :alt="artist.name" /><strong>{{ artist.name }}</strong></button></div>
       <AlbumGrid v-else-if="search.kind === 'albums'" :albums="search.results.albums" @artist="mid => emit('artist', mid)" @album="mid => emit('album', mid)" />
       <PlaylistGrid v-else :playlists="search.results.playlists" @open="playlist => emit('playlist', playlist)" />
-      <CatalogPager :state="search.state" :error="search.error" :has-more="search.results.hasMore" :loaded="loaded" :total="search.results.total" @load="search.search(keyword, search.kind, loaded > 0)" />
+      <CatalogPager :key="search.kind + ':' + keyword" :state="search.state" :error="search.error" :has-more="search.results.hasMore" :loaded="loaded" :total="search.results.total" @load="search.search(keyword, search.kind, loaded > 0)" />
       <div v-if="search.state === 'ready' && !loaded" class="empty-state"><Search :size="32" /><h3>没有找到匹配的内容</h3></div>
     </template>
   </section>

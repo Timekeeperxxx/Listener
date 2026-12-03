@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import { AudioLines, Check, ChevronDown, ChevronLeft, Clock3, Compass, Download, Heart, House, Library, LoaderCircle, Music2, Play, Plus,
+import { ArrowUp, AudioLines, Check, ChevronDown, ChevronLeft, Clock3, Compass, Download, Heart, House, Library, LoaderCircle, Music2, Play, Plus,
   QrCode, RefreshCw, Search, Shuffle, SlidersHorizontal, Sun, Moon, X } from '@lucide/vue'
 import QueueDrawer from './components/QueueDrawer.vue'
 import TrackBatchBar from './components/TrackBatchBar.vue'
@@ -17,11 +17,13 @@ import CoverArt from './components/CoverArt.vue'
 import CoverHero from './components/CoverHero.vue'
 import FavoriteButton from './components/FavoriteButton.vue'
 import TrackList from './components/TrackList.vue'
+import LocateTrackButton from './components/LocateTrackButton.vue'
 import DownloadsView from './components/DownloadsView.vue'
 import PlaylistDialog from './components/PlaylistDialog.vue'
 import PlaylistFavoriteButton from './components/PlaylistFavoriteButton.vue'
 import TrackActions from './components/TrackActions.vue'
 import PlayerDock from './components/PlayerDock.vue'
+import CatalogPager from './components/CatalogPager.vue'
 import CatalogView from './components/CatalogView.vue'
 import SearchView from './components/SearchView.vue'
 import TopbarSearch from './components/TopbarSearch.vue'
@@ -40,6 +42,7 @@ import type { Appearance } from './lib/preferences'
 import type { HomeNavigation, HomeCategory, Playlist, Track } from './types'
 
 const LyricsView = defineAsyncComponent(() => import('./components/LyricsView.vue'))
+const playlistTrackList = ref<InstanceType<typeof TrackList>>()
 const props = defineProps<{ demo?: boolean }>()
 const library = useLibraryStore()
 const player = usePlayerStore()
@@ -64,7 +67,7 @@ const trackActions = ref<InstanceType<typeof TrackActions>>()
 const trackFilter = ref('')
 const trackSort = ref<TrackSort>('default')
 const sortDescending = ref(false)
-const filterLoading = ref(false)
+const filterSettled = ref(false)
 const filtering = computed(() => !!trackFilter.value.trim() || trackSort.value !== 'default')
 const displayedTracks = computed(() => filterTracks(library.tracks, trackFilter.value, trackSort.value, sortDescending.value))
 const loginApp = computed(() => library.loginKind === 'wx' ? '微信' : library.loginKind === 'mobile' ? '手机 QQ 音乐' : '手机 QQ')
@@ -72,6 +75,11 @@ let unlistenDownload: UnlistenFn | undefined
 let stopCompanions: (() => void) | undefined
 let renewalTimer: ReturnType<typeof setInterval> | undefined
 const scene = ref<'library' | 'lyrics'>('library')
+provide('libraryVisible', computed(() => scene.value === 'library'))
+const filterLoading = computed(() => scene.value === 'library' && library.view === 'playlist' && filtering.value && library.hasMore && !library.error)
+const playlistLocateKey = computed(() => JSON.stringify([viewKey(), player.current?.mid, trackFilter.value, trackSort.value, sortDescending.value]))
+const canFindPlaylistTrack = computed(() => !!player.current && library.hasMore
+  && (!trackFilter.value.trim() || filterTracks([player.current], trackFilter.value, 'default').length > 0))
 const searchInput = ref<InstanceType<typeof TopbarSearch>>()
 const contentScroll = ref<HTMLElement>()
 const globalQuery = ref('')
@@ -115,6 +123,7 @@ function viewKey() {
   return JSON.stringify([library.profile?.uin, view, id])
 }
 const scroll = useViewScroll(contentScroll, viewKey)
+const { showBackToTop } = scroll
 const backLabel = computed(() => {
   const previous = library.previousRoute
   if (previous?.view === 'playlist') return previous.playlist?.name || '歌单'
@@ -193,16 +202,19 @@ watch(() => library.loginOpen, async open => {
 
 watch([scene, homeNavigation, homeCategory], selection.clear, { flush: 'sync' })
 watch([() => library.view, scene, homeNavigation, homeCategory, searchText, trackFilter, trackSort], () => { trackActions.value?.close(false) })
-watch([() => library.view, () => library.selected?.id], () => { trackFilter.value = ''; trackSort.value = 'default'; sortDescending.value = false })
-watch([trackFilter, trackSort, () => library.loadingMore], async () => {
-  if (library.view !== 'playlist' || !filtering.value || library.loadingMore || filterLoading.value || !library.hasMore) return
-  filterLoading.value = true
-  try {
-    while (library.view === 'playlist' && filtering.value && library.hasMore) {
-      await library.loadMore()
-      if (library.error) break
-    }
-  } finally { filterLoading.value = false }
+watch([() => library.view, () => library.selected?.id, () => library.profile?.uin], () => {
+  trackFilter.value = ''; trackSort.value = 'default'; sortDescending.value = false
+}, { flush: 'sync' })
+watch([trackFilter, trackSort, scene], (_next, _old, cleanup) => {
+  filterSettled.value = false
+  if (scene.value !== 'library' || !filtering.value) return
+  const timer = setTimeout(() => { filterSettled.value = true }, 180)
+  cleanup(() => clearTimeout(timer))
+}, { flush: 'sync' })
+// Each request belongs to the selected playlist in the store. Recheck the
+// current filter, route, and error after every response before asking for more.
+watch([filterSettled, filterLoading, () => library.loadingMore, busyAll], () => {
+  if (filterSettled.value && filterLoading.value && !library.loadingMore && !busyAll.value) void library.loadMore()
 })
 function openDownloads() {
   if (!library.profile) { void library.connect(); return }
@@ -448,7 +460,7 @@ onUnmounted(() => {
           <div v-if="library.profile?.offline" class="inline-warning offline-banner">当前离线，只能播放已下载歌曲和查看本地记录。<button class="text-button" @click="library.initialize">重新连接</button></div>
           <HomeView v-if="library.view === 'library'" v-model:category="homeCategory" :navigation="homeNavigation" :keyword="favoriteFilter" @clear-filter="clearSearch" :busy="busyAll" @browse="browse" @search="searchTerm" @downloads="openDownloads" @playlist="openPlaylist" @create-playlist="playlistDialog?.open('create')" @album="mid => openCatalog('album', mid)" @artist="mid => openCatalog('artist', mid)" @track-artist="openTrackArtist" @track-album="openTrackAlbum" @play="playCatalog" @shuffle="shuffleCatalog" @play-next="track => player.enqueue(track, true)" @enqueue="player.enqueue" @actions="target => trackActions?.open(target)"/>
 
-          <CatalogView v-else-if="catalogView" :view="(library.view as 'artists' | 'albums' | 'artist' | 'album')" :artist-mid="library.artistMid" :album-id="library.albumId" :current-mid="player.current?.mid" :playing="player.playing" @library="goLibrary" @navigate="openCatalog" @artist="openTrackArtist" @album="openTrackAlbum" @play="playCatalog" @shuffle="shuffleCatalog" @play-next="track => player.enqueue(track, true)" @enqueue="player.enqueue" @actions="target => trackActions?.open(target)" />
+          <CatalogView v-else-if="catalogView" :key="library.profile?.uin" :view="(library.view as 'artists' | 'albums' | 'artist' | 'album')" :artist-mid="library.artistMid" :album-id="library.albumId" :current-mid="player.current?.mid" :playing="player.playing" @library="goLibrary" @navigate="openCatalog" @artist="openTrackArtist" @album="openTrackAlbum" @play="playCatalog" @shuffle="shuffleCatalog" @play-next="track => player.enqueue(track, true)" @enqueue="player.enqueue" @actions="target => trackActions?.open(target)" />
           <DownloadsView v-else-if="library.view === 'downloads'" />
           <SearchView v-else-if="library.view === 'search'" :keyword="library.query" :current-mid="player.current?.mid" :playing="player.playing" @query="searchTerm" @artist="mid => openCatalog('artist', mid)" @album="mid => openCatalog('album', mid)" @playlist="openPlaylist" @track-artist="openTrackArtist" @track-album="openTrackAlbum" @play="playCatalog" @play-next="track => player.enqueue(track, true)" @enqueue="player.enqueue" @actions="target => trackActions?.open(target)" />
           <section v-else-if="library.view === 'playlist' && library.selected" class="tracks-view">
@@ -459,11 +471,13 @@ onUnmounted(() => {
                 <h1>{{ library.selected.name }}</h1>
                 <p><template v-if="playlistCredit">{{ playlistCredit }}<span class="middle-dot">·</span></template>{{ library.total }} 首歌曲</p>
                 <div class="playlist-actions">
-                  <button class="button primary" :disabled="!library.tracks.length || busyAll || filterLoading" @click="playAll()">
+                  <button class="button primary" :disabled="!library.tracks.length || library.loadingMore || busyAll || filterLoading" @click="playAll()">
                     <LoaderCircle v-if="busyAll" :size="16" class="spinning"/><Play v-else :size="15" fill="currentColor"/>播放全部
                   </button>
-                  <button class="button secondary" :disabled="!library.tracks.length || busyAll || filterLoading" @click="playAll(true)"><Shuffle :size="16"/>随机播放</button>
+                  <button class="button secondary" :disabled="!library.tracks.length || library.loadingMore || busyAll || filterLoading" @click="playAll(true)"><Shuffle :size="16"/>随机播放</button>
                   <PlaylistFavoriteButton v-if="library.selected.id !== discovery.daily?.playlist.id" :playlist="library.selected"/>
+                  <LocateTrackButton :key="playlistLocateKey" :list="playlistTrackList" :has-more="canFindPlaylistTrack"
+                    :loading="library.loadingMore || busyAll || filterLoading" :failed="!!library.error" @more="library.loadMore" />
                   <template v-if="library.selected.kind === 'created'">
                     <button class="text-button" :disabled="library.profile?.offline" @click="playlistDialog?.open('rename', library.selected)">重命名</button>
                     <button class="text-button" :disabled="library.profile?.offline" @click="playlistDialog?.open('delete', library.selected)">删除歌单</button>
@@ -472,12 +486,14 @@ onUnmounted(() => {
               </div>
             </CoverHero>
             <div v-if="library.state === 'loading'" class="empty-state" role="status"><LoaderCircle :size="28" class="spinning" /><p>正在加载歌曲</p></div>
-            <div v-if="library.error" class="inline-error" role="alert"><span>{{ library.error }}</span><button class="text-button" @click="openPlaylist(library.selected!)">重试</button></div>
-            <div v-if="library.tracks.length" class="track-tools"><label class="track-filter"><Search :size="15" /><input v-model="trackFilter" aria-label="在歌单中查找" placeholder="查找歌名、歌手或专辑" /></label><select v-model="trackSort" aria-label="歌曲排序"><option value="default">原始顺序</option><option value="title">按歌名</option><option value="artist">按歌手</option><option value="album">按专辑</option><option value="duration">按时长</option></select><button class="text-button" :disabled="trackSort === 'default'" :aria-label="sortDescending ? '切换升序' : '切换降序'" @click="sortDescending = !sortDescending">{{ sortDescending ? '降序' : '升序' }}</button><span class="filter-count"><LoaderCircle v-if="filterLoading" :size="13" class="spinning" />{{ filterLoading ? '正在读取完整歌单' : `${displayedTracks.length} 首` }}</span></div>
-            <TrackList v-if="library.tracks.length" :tracks="displayedTracks" :removable-playlist="library.selected" :current-mid="player.current?.mid" :playing="player.playing" @artist="openTrackArtist" @album="openTrackAlbum" @play="playTrack" @play-next="track => player.enqueue(track, true)" @enqueue="player.enqueue" @actions="target => trackActions?.open(target)" />
-            <p v-if="library.tracks.length && !displayedTracks.length && !filterLoading" class="empty-state">没有匹配的歌曲，试试其他歌名或歌手。</p>
+            <div v-if="library.state === 'error' && library.error" class="inline-error" role="alert"><span>{{ library.error }}</span><button class="text-button" @click="openPlaylist(library.selected!)">重试</button></div>
+            <div v-if="library.tracks.length" class="track-tools"><label class="track-filter"><Search :size="15" /><input v-model="trackFilter" aria-label="在歌单中查找" placeholder="查找歌名、歌手或专辑" /></label><select v-model="trackSort" aria-label="歌曲排序"><option value="default">原始顺序</option><option value="title">按歌名</option><option value="artist">按歌手</option><option value="album">按专辑</option><option value="duration">按时长</option></select><button class="text-button" :disabled="trackSort === 'default'" :aria-label="sortDescending ? '切换升序' : '切换降序'" @click="sortDescending = !sortDescending">{{ sortDescending ? '降序' : '升序' }}</button><span class="filter-count"><LoaderCircle v-if="filterLoading" :size="13" class="spinning" />{{ filterLoading ? `正在读取完整歌单 ${library.tracks.length} / ${library.total}` : `${displayedTracks.length} 首` }}</span></div>
+            <TrackList v-if="library.tracks.length" ref="playlistTrackList" :key="library.selected.id" :tracks="displayedTracks" :removable-playlist="library.selected" :current-mid="player.current?.mid" :playing="player.playing" @artist="openTrackArtist" @album="openTrackAlbum" @play="playTrack" @play-next="track => player.enqueue(track, true)" @enqueue="player.enqueue" @actions="target => trackActions?.open(target)" />
+            <p v-if="library.tracks.length && !displayedTracks.length && !library.hasMore && !library.error" class="empty-state">没有匹配的歌曲，试试其他歌名或歌手。</p>
             <div v-if="library.state === 'ready' && !library.tracks.length" class="empty-state"><Music2 :size="32" :stroke-width="1.4" /><h3>歌单中还没有歌曲</h3><p>在 QQ 音乐中添加歌曲后刷新。</p></div>
-            <div v-if="library.hasMore" class="load-more"><button class="button secondary" :disabled="library.loadingMore" @click="library.loadMore"><LoaderCircle v-if="library.loadingMore" class="spinning" :size="15" />{{ library.loadingMore ? '正在加载' : '加载更多' }}</button><span>已加载 {{ library.tracks.length }} / {{ library.total }} 首</span></div>
+            <CatalogPager v-if="library.state === 'ready'" :key="library.selected.id" :state="library.loadingMore ? 'loading' : library.error ? 'error' : 'ready'"
+              :error="library.error" :has-more="library.hasMore" :loaded="library.tracks.length" :total="library.total"
+              :manual-only="filtering || busyAll" @load="library.loadMore" />
           </section>
         </div></div></div>
       </main>
@@ -497,6 +513,7 @@ onUnmounted(() => {
       <div class="floating-feedback">
         <div v-if="player.playbackError" class="playback-error" role="alert"><span>{{ player.playbackError }}</span><button v-if="player.current" class="text-button" @click="player.play(player.current)">重试</button><button class="icon-button" aria-label="关闭播放错误" @click="player.playbackError = ''"><X :size="14" /></button></div>
         <div v-if="notices" class="notice-toast" :role="notices.status ? 'status' : 'alert'"><span>{{ notices.message }}</span><button class="icon-button" aria-label="关闭提示" @click="notices.close"><X :size="16" /></button></div>
+        <button v-if="scene === 'library' && showBackToTop" type="button" class="back-to-top" aria-label="回到顶部" title="回到顶部" @click="scroll.backToTop"><ArrowUp :size="18" /></button>
         <TrackBatchBar v-if="scene === 'library'" />
       </div>
       <QueueDrawer :open="queueOpen" @close="queueOpen = false" @downloads="openDownloads" />

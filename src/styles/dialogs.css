@@ -26,6 +26,20 @@ dialog::backdrop { background: rgba(0, 0, 0, .26); }
 }
 .floating-feedback > * { flex-shrink: 0; max-width: 100%; pointer-events: auto; }
 .floating-feedback > :first-child { margin-top: auto; }
+.back-to-top {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--glass-rim);
+  background: var(--glass);
+  color: var(--secondary);
+  box-shadow: var(--popover-shadow);
+  -webkit-backdrop-filter: var(--popover-filter);
+  backdrop-filter: var(--popover-filter);
+}
+.back-to-top:hover { background: var(--paper); color: var(--accent); }
 .queue-drawer {
   position: relative;
   flex: 0 0 auto;

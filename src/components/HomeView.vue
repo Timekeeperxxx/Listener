@@ -12,8 +12,10 @@ import CoverArt from './CoverArt.vue'
 import AlbumGrid from './AlbumGrid.vue'
 import PlaylistGrid from './PlaylistGrid.vue'
 import TrackList from './TrackList.vue'
+import LocateTrackButton from './LocateTrackButton.vue'
 import CatalogPager from './CatalogPager.vue'
 
+const libraryTrackList = ref<InstanceType<typeof TrackList>>()
 const props = defineProps<{ navigation: HomeNavigation; category: HomeCategory; keyword: string; busy: boolean }>()
 const emit = defineEmits<{
   'update:category': [category: HomeCategory]; browse: [category: HomeCategory]; search: [query: string]; downloads: []
@@ -270,7 +272,7 @@ watch(category, value => { directoryQuery.value = value === 'artists' ? catalog.
               </span>
             </button>
           </div>
-          <CatalogPager :state="discovery.chartState" :error="discovery.chartError"
+          <CatalogPager v-if="!discovery.charts.length || discovery.chartError" :state="discovery.chartState" :error="discovery.chartError"
             :has-more="false" :loaded="discovery.charts.length" :total="discovery.charts.length" @load="discovery.loadCharts"/>
         </section>
       </div>
@@ -291,7 +293,7 @@ watch(category, value => { directoryQuery.value = value === 'artists' ? catalog.
           <div v-if="searching && likedTracks.length" class="section-heading"><h2>喜欢的歌曲<span class="section-count">{{ likedTracks.length }}</span></h2></div>
           <div v-if="library.favoriteError" class="inline-error" role="alert">{{ library.favoriteError }}<button class="text-button" @click="library.loadLiked(true)">重试</button></div>
           <div v-if="library.likedState === 'loading' && !library.likedTracks.length" class="empty-state" role="status"><LoaderCircle :size="24" class="spinning"/><p>正在读取喜欢的歌曲</p></div>
-          <template v-if="likedTracks.length"><div class="song-list-actions"><button class="button primary" @click="emit('play', likedTracks[0]!, likedTracks)"><Play :size="14" fill="currentColor"/>播放全部</button><button class="button secondary" @click="emit('shuffle', likedTracks)"><Shuffle :size="15"/>随机播放</button><small>{{ likedTracks.length }} 首歌曲</small><button v-if="!searching" class="icon-button favorite-sort" :aria-label="reverse ? '恢复原始顺序' : '倒序显示歌曲'" :title="reverse ? '恢复原始顺序' : '倒序显示歌曲'" :aria-pressed="reverse" @click="reverse = !reverse"><ArrowUpDown :size="16"/></button></div><TrackList :tracks="likedTracks" :current-mid="player.current?.mid" :playing="player.playing" @play="track => emit('play', track, likedTracks)" @artist="(name, track) => emit('trackArtist', name, track)" @album="track => emit('trackAlbum', track)" @play-next="track => emit('playNext', track)" @enqueue="track => emit('enqueue', track)" @actions="target => emit('actions', target)"/></template>
+          <template v-if="likedTracks.length"><div class="song-list-actions"><button class="button primary" @click="emit('play', likedTracks[0]!, likedTracks)"><Play :size="14" fill="currentColor"/>播放全部</button><button class="button secondary" @click="emit('shuffle', likedTracks)"><Shuffle :size="15"/>随机播放</button><small>{{ likedTracks.length }} 首歌曲</small><LocateTrackButton :list="libraryTrackList" /><button v-if="!searching" class="icon-button favorite-sort" :aria-label="reverse ? '恢复原始顺序' : '倒序显示歌曲'" :title="reverse ? '恢复原始顺序' : '倒序显示歌曲'" :aria-pressed="reverse" @click="reverse = !reverse"><ArrowUpDown :size="16"/></button></div><TrackList ref="libraryTrackList" :tracks="likedTracks" :current-mid="player.current?.mid" :playing="player.playing" @play="track => emit('play', track, likedTracks)" @artist="(name, track) => emit('trackArtist', name, track)" @album="track => emit('trackAlbum', track)" @play-next="track => emit('playNext', track)" @enqueue="track => emit('enqueue', track)" @actions="target => emit('actions', target)"/></template>
           <div v-else-if="!searching && library.likedState === 'ready'" class="empty-state"><Heart :size="30"/><h3>还没有喜欢的歌曲</h3></div>
         </section>
         <section v-else-if="category === 'recent'" class="recent-tab" aria-label="最近播放记录">
@@ -311,9 +313,10 @@ watch(category, value => { directoryQuery.value = value === 'artists' ? catalog.
               </select>
               <button v-if="recentSort !== 'default'" class="text-button" :aria-label="recentDescending ? '切换升序' : '切换降序'"
                 @click="recentDescending = !recentDescending">{{ recentDescending ? '降序' : '升序' }}</button>
+              <LocateTrackButton :list="libraryTrackList" />
               <span class="filter-count">{{ recentTracks.length }} 首</span>
             </div>
-            <TrackList v-if="recentTracks.length" :tracks="recentTracks" :current-mid="player.current?.mid" :playing="player.playing"
+            <TrackList ref="libraryTrackList" v-if="recentTracks.length" :tracks="recentTracks" :current-mid="player.current?.mid" :playing="player.playing"
               @play="track => emit('play', track, recentTracks)" @artist="(name, track) => emit('trackArtist', name, track)"
               @album="track => emit('trackAlbum', track)" @play-next="track => emit('playNext', track)"
               @enqueue="track => emit('enqueue', track)" @actions="target => emit('actions', target)"/>
@@ -328,9 +331,9 @@ watch(category, value => { directoryQuery.value = value === 'artists' ? catalog.
       </template>
       <template v-else-if="category === 'albums' || category === 'artists'">
         <div class="directory-toolbar"><form class="catalog-search" @submit.prevent="searchDirectory"><Search :size="15"/><input v-model="directoryQuery" :aria-label="category === 'artists' ? '搜索所有歌手' : '搜索所有专辑'" :placeholder="category === 'artists' ? '搜索歌手' : '搜索专辑或歌手'"/><button v-if="directoryQuery" type="button" aria-label="清除目录搜索" @click="directoryQuery = ''; searchDirectory()"><X :size="14"/></button></form><select :value="category === 'artists' ? catalog.artistArea : catalog.albumArea" aria-label="地区" @change="changeRegion"><option v-for="region in regions" :key="region.id" :value="region.id">{{ region.name }}</option></select></div>
-        <AlbumGrid v-if="category === 'albums'" :albums="catalog.albums.items" @album="mid => emit('album', mid)" @artist="mid => emit('artist', mid)"/><div v-else class="artist-grid"><button v-for="artist in catalog.artists.items" :key="artist.mid" class="artist-card" :aria-label="`查看歌手 ${artist.name}`" @click="emit('artist', artist.mid)"><CoverArt :src="artist.image" :alt="artist.name"/><strong>{{ artist.name }}</strong></button></div><CatalogPager :state="directory.state" :error="directory.error" :has-more="directory.hasMore" :loaded="directory.items.length" :total="directory.total" @load="category === 'artists' ? catalog.loadArtists(!!catalog.artists.items.length) : catalog.loadAlbums(!!catalog.albums.items.length)"/><div v-if="directory.state === 'ready' && !directory.items.length" class="empty-state"><Search :size="30"/><h3>没有匹配的内容</h3></div>
+        <AlbumGrid v-if="category === 'albums'" :albums="catalog.albums.items" @album="mid => emit('album', mid)" @artist="mid => emit('artist', mid)"/><div v-else class="artist-grid"><button v-for="artist in catalog.artists.items" :key="artist.mid" class="artist-card" :aria-label="`查看歌手 ${artist.name}`" @click="emit('artist', artist.mid)"><CoverArt :src="artist.image" :alt="artist.name"/><strong>{{ artist.name }}</strong></button></div><CatalogPager :key="category" :state="directory.state" :error="directory.error" :has-more="directory.hasMore" :loaded="directory.items.length" :total="directory.total" @load="category === 'artists' ? catalog.loadArtists(!!catalog.artists.items.length) : catalog.loadAlbums(!!catalog.albums.items.length)"/><div v-if="directory.state === 'ready' && !directory.items.length" class="empty-state"><Search :size="30"/><h3>没有匹配的内容</h3></div>
       </template>
-      <template v-else-if="category === 'playlists'"><div class="playlist-filters" aria-label="歌单分类"><button v-for="query in ['华语流行','欧美流行','华语经典','纯音乐']" :key="query" :class="{ selected: discovery.playlistQuery === query }" @click="discovery.loadPlaylists(query)">{{ query }}</button></div><PlaylistGrid :playlists="discovery.playlists.items" @open="item => emit('playlist', item)"/><CatalogPager :state="discovery.playlistState" :error="discovery.playlistError" :has-more="discovery.playlists.hasMore" :loaded="discovery.playlists.items.length" :total="discovery.playlists.total" @load="discovery.loadPlaylists(discovery.playlistQuery, discovery.playlists.items.length > 0)"/></template>
+      <template v-else-if="category === 'playlists'"><div class="playlist-filters" aria-label="歌单分类"><button v-for="query in ['华语流行','欧美流行','华语经典','纯音乐']" :key="query" :class="{ selected: discovery.playlistQuery === query }" @click="discovery.loadPlaylists(query)">{{ query }}</button></div><PlaylistGrid :playlists="discovery.playlists.items" @open="item => emit('playlist', item)"/><CatalogPager :key="discovery.playlistQuery" :state="discovery.playlistState" :error="discovery.playlistError" :has-more="discovery.playlists.hasMore" :loaded="discovery.playlists.items.length" :total="discovery.playlists.total" @load="discovery.loadPlaylists(discovery.playlistQuery, discovery.playlists.items.length > 0)"/></template>
       <div v-else class="catalog-song-search"><form class="catalog-search" @submit.prevent="showSongs"><Search :size="18"/><input v-model="songQuery" aria-label="搜索全部歌曲" placeholder="搜索歌名、歌手或专辑"/><button class="text-button" type="submit">搜索</button></form></div>
     </template>
   </section>

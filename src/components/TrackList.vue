@@ -37,8 +37,13 @@ function escape(event: KeyboardEvent) {
 }
 watch(() => props.tracks, tracks => selection.updateRows(list, tracks), { flush: 'sync' })
 const root = ref<HTMLElement>()
+const currentIndex = computed(() => props.currentMid ? props.tracks.findIndex(track => track.mid === props.currentMid) : -1)
+const hasCurrent = computed(() => currentIndex.value >= 0)
+const locatedMid = ref<string>()
+let highlightTimer: ReturnType<typeof setTimeout> | undefined
 onMounted(() => root.value!.addEventListener('click', selectModified, true))
 onBeforeUnmount(() => {
+  clearTimeout(highlightTimer)
   root.value?.removeEventListener('click', selectModified, true)
   if (selection.owner === list) selection.clear()
 })
@@ -48,7 +53,14 @@ function openActions(track: Track, event: MouseEvent | KeyboardEvent) {
   const point = event instanceof MouseEvent && event.type === 'contextmenu' ? { x: event.clientX, y: event.clientY } : undefined
   emit('actions', { track, tracks: props.tracks, anchor: event.currentTarget as HTMLElement, point })
 }
-defineExpose({ scrollToCurrent: () => scrollToIndex(props.tracks.findIndex(track => track.mid === props.currentMid)) })
+function scrollToCurrent() {
+  if (!hasCurrent.value) return
+  locatedMid.value = props.currentMid
+  clearTimeout(highlightTimer)
+  highlightTimer = setTimeout(() => { locatedMid.value = undefined }, 1500)
+  return scrollToIndex(currentIndex.value, false, 'center')
+}
+defineExpose({ hasCurrent, scrollToCurrent })
 function toggle(track: Track) { select(track); if (track.mid === props.currentMid) void player.toggle(); else emit('play', track) }
 function playLabel(track: Track) { return `${track.mid === props.currentMid && props.playing ? '暂停' : '播放'} ${track.title}` }
 </script>
@@ -57,7 +69,7 @@ function playLabel(track: Track) { return `${track.mid === props.currentMid && p
   <div ref="root" class="track-table" :class="{ 'compact-tracks': compact }" role="grid" aria-multiselectable="true" @keydown.esc="escape" :aria-rowcount="enabled ? tracks.length + 1 : undefined" aria-label="歌曲列表">
     <div class="track-table-head track-grid" role="row"><span role="columnheader">#</span><span role="columnheader">歌曲</span><span role="columnheader" class="favorite-heading">喜欢</span><span role="columnheader" class="track-album-heading">专辑</span><span role="columnheader" class="track-duration">时长</span><span role="columnheader" class="track-actions-heading">操作</span></div>
     <div v-if="enabled" ref="leading" aria-hidden="true" :style="{ height: before + 'px' }"></div>
-    <div v-for="(track, index) in visible" :data-list-index="range.start + index" :aria-rowindex="enabled ? range.start + index + 2 : undefined" @keydown.self="navigate($event, range.start + index)" @contextmenu.prevent="openActions(track, $event)" @keydown.shift.f10.self.prevent.stop="openActions(track, $event)" :key="track.mid" class="track-row track-grid" :class="{ 'track-current': track.mid === currentMid, selected: selected?.has(track.mid) ?? false }" role="row" :aria-selected="selected?.has(track.mid) ?? false" tabindex="0" @mousedown.shift.prevent @click="select(track)" @dblclick="emit('play', track)" @keydown.enter.self.prevent.stop="emit('play', track)" @keydown.space.self.prevent.stop="select(track, $event)">
+    <div v-for="(track, index) in visible" :data-list-index="range.start + index" :aria-rowindex="enabled ? range.start + index + 2 : undefined" @keydown.self="navigate($event, range.start + index)" @contextmenu.prevent="openActions(track, $event)" @keydown.shift.f10.self.prevent.stop="openActions(track, $event)" :key="track.mid" class="track-row track-grid" :class="{ 'track-current': track.mid === currentMid, 'track-located': track.mid === currentMid && track.mid === locatedMid, selected: selected?.has(track.mid) ?? false }" role="row" :aria-selected="selected?.has(track.mid) ?? false" tabindex="0" @mousedown.shift.prevent @click="select(track)" @dblclick="emit('play', track)" @keydown.enter.self.prevent.stop="emit('play', track)" @keydown.space.self.prevent.stop="select(track, $event)">
       <span role="gridcell">
         <button class="track-number track-index" :class="{ 'track-cover-index': coverPlayback }"
           :aria-label="playLabel(track)" @click.stop="toggle(track)" @dblclick.stop>

@@ -9,9 +9,11 @@ import type { Track, TrackMenuTarget } from '../types'
 import CoverArt from './CoverArt.vue'
 import CoverHero from './CoverHero.vue'
 import TrackList from './TrackList.vue'
+import LocateTrackButton from './LocateTrackButton.vue'
 import AlbumGrid from './AlbumGrid.vue'
 import CatalogPager from './CatalogPager.vue'
 
+const artistTrackList = ref<InstanceType<typeof TrackList>>()
 const props = defineProps<{
   view: 'artists' | 'albums' | 'artist' | 'album'
   artistMid: string
@@ -106,7 +108,7 @@ function changeArea(event: Event) {
       <div class="catalog-directory-heading"><h2>{{ scope === 'saved' ? '我的收藏' : '' }}<template v-if="scope !== 'saved'">{{ (view === 'artists' ? catalog.artistQuery : catalog.albumQuery) ? '搜索结果' : view === 'artists' ? '热门歌手' : '新碟上架' }}</template></h2><select v-if="scope === 'browse' && !(view === 'artists' ? catalog.artistQuery : catalog.albumQuery)" :value="view === 'artists' ? catalog.artistArea : catalog.albumArea" aria-label="地区" @change="changeArea"><option v-for="area in view === 'artists' ? artistAreas : albumAreas" :key="area.id" :value="area.id">{{ area.name }}</option></select></div>
       <div v-if="view === 'artists'" class="artist-grid"><button v-for="item in shownArtists" :key="item.mid" class="artist-card" @click="emit('navigate', 'artist', item.mid)"><CoverArt :src="item.image" :alt="item.name" /><strong>{{ item.name }}</strong></button></div>
       <AlbumGrid v-else :albums="shownAlbums" @album="mid => emit('navigate', 'album', mid)" @artist="mid => emit('navigate', 'artist', mid)" />
-      <CatalogPager :state="directory.state" :error="directory.error" :has-more="directory.hasMore" :loaded="directory.items.length" :total="directory.total" @load="loadDirectory" />
+      <CatalogPager :key="view + scope" :state="directory.state" :error="directory.error" :has-more="directory.hasMore" :loaded="directory.items.length" :total="directory.total" @load="loadDirectory" />
       <div v-if="directory.state === 'ready' && !directory.items.length" class="empty-state"><Users v-if="view === 'artists'" :size="32" /><Disc3 v-else :size="32" /><h3>没有找到匹配的内容</h3></div>
     </template>
 
@@ -147,6 +149,9 @@ function changeArea(event: Event) {
           <div class="section-heading">
             <h2 id="artist-songs-heading">{{ artistTab === 'songs' ? '全部歌曲' : artistSongOrder === 'popular' ? '热门歌曲' : '最新歌曲' }}</h2>
             <div class="artist-song-tools">
+              <LocateTrackButton v-if="artistTab === 'songs'" :key="JSON.stringify([artistMid, artistSongOrder, currentMid])"
+                :list="artistTrackList" :has-more="!!currentMid && orderedSongs.hasMore" :loading="orderedSongs.state === 'loading' || preparingArtist"
+                :failed="orderedSongs.state === 'error'" @more="catalog.loadArtistSongs(artistSongOrder)" />
               <select v-if="catalog.songs.total" v-model="artistSongOrder" aria-label="歌手歌曲排序" :disabled="preparingArtist">
                 <option value="popular">按热度</option>
                 <option value="newest">按发行时间</option>
@@ -154,11 +159,11 @@ function changeArea(event: Event) {
               <button v-if="artistTab === 'overview' && artistTracks.length" class="text-button" aria-label="查看全部歌曲" @click="artistTab = 'songs'">查看全部<ChevronRight :size="14" /></button>
             </div>
           </div>
-          <TrackList :key="artistTab + artistSongOrder" v-if="artistTracks.length" :tracks="artistTracks" :current-mid="currentMid" :playing="playing" :compact="artistTab === 'overview'" :cover-playback="artistTab === 'overview'"
+          <TrackList ref="artistTrackList" :key="artistTab + artistSongOrder" v-if="artistTracks.length" :tracks="artistTracks" :current-mid="currentMid" :playing="playing" :compact="artistTab === 'overview'" :cover-playback="artistTab === 'overview'"
             @play="track => emit('play', track, orderedSongs.items)" @artist="(name, track) => emit('artist', name, track)" @album="track => emit('album', track)"
             @play-next="track => emit('playNext', track)" @enqueue="track => emit('enqueue', track)" @actions="target => emit('actions', { ...target, tracks: orderedSongs.items, sequential: true })" />
           <p v-else-if="orderedSongs.state === 'ready'" class="muted">QQ 音乐暂未提供歌曲。</p>
-          <CatalogPager v-if="artistTab === 'songs' || orderedSongs.state === 'error' || (orderedSongs.state === 'loading' && !orderedSongs.items.length)"
+          <CatalogPager :key="artistMid + artistSongOrder" v-if="artistTab === 'songs' || orderedSongs.state === 'error' || (orderedSongs.state === 'loading' && !orderedSongs.items.length)"
             :state="orderedSongs.state" :error="orderedSongs.error" :has-more="orderedSongs.hasMore" :loaded="orderedSongs.items.length" :total="orderedSongs.total" @load="catalog.loadArtistSongs(artistSongOrder)" />
         </section>
 
@@ -175,7 +180,7 @@ function changeArea(event: Event) {
           </div>
           <AlbumGrid v-if="albums.length" :albums="albums" @album="mid => emit('navigate', 'album', mid)" @artist="mid => emit('navigate', 'artist', mid)" />
           <p v-else-if="catalog.discography.state === 'ready'" class="muted">QQ 音乐暂未提供专辑。</p>
-          <CatalogPager v-if="artistTab === 'albums'" :state="catalog.discography.state" :error="catalog.discography.error" :has-more="catalog.discography.hasMore" :loaded="catalog.discography.items.length" :total="catalog.discography.total" @load="catalog.loadArtistAlbums" />
+          <CatalogPager :key="artistMid" v-if="artistTab === 'albums'" :state="catalog.discography.state" :error="catalog.discography.error" :has-more="catalog.discography.hasMore" :loaded="catalog.discography.items.length" :total="catalog.discography.total" @load="catalog.loadArtistAlbums" />
         </section>
       </div>
     </template>
