@@ -1,34 +1,47 @@
-.album-artwork { width: 100%; }
-
-.collection-play {
+.record-artwork {
+  --cover-control-bg: rgba(255, 255, 255, .84);
+}
+.collection-play, .artwork-save {
   position: absolute;
-  right: 14px;
-  bottom: 14px;
+  right: 8px;
   display: grid;
   place-items: center;
-  width: 33px;
-  height: 33px;
   padding: 0;
-  border: 1px solid #ffffff60;
   border-radius: 50%;
-  color: white;
-  background: #17191dc4;
+  background: var(--cover-control-bg);
+  color: #1d1d1f;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .18), inset 0 1px 0 rgba(255, 255, 255, .7);
+  -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity .15s ease;
+  transition: opacity .16s ease, background .16s ease;
 }
-.record-card:hover .collection-play, .album-card:hover .collection-play,
-.record-card:focus-within .collection-play, .album-card:focus-within .collection-play,
-.collection-play[aria-busy="true"] {
-  opacity: 1;
-  pointer-events: auto;
-}
+.collection-play { bottom: 8px; width: 40px; height: 40px; }
+.artwork-save { top: 8px; width: 30px; height: 30px; }
+.collection-play:hover, .artwork-save:hover:not(:disabled) { background: #fff; }
+.artwork-save[aria-pressed="true"] { color: var(--like); }
 .collection-play[aria-busy="true"] { cursor: progress; }
-@media (hover: none) {
-  .collection-play { opacity: 1; pointer-events: auto; }
+
+@media (hover: hover) {
+  .record-artwork :is(.collection-play, .artwork-save) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  :is(.album-card, .record-card):is(:hover, :focus-within) :is(.collection-play, .artwork-save),
+  .record-artwork .collection-play[aria-busy="true"],
+  .record-artwork .artwork-save[aria-pressed="true"] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .artwork-save:disabled svg { opacity: .5; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .record-artwork { --cover-control-bg: #fff; }
+  .collection-play, .artwork-save {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .collection-play { transition: none; }
+  .collection-play, .artwork-save { transition: none; }
   .collection-play .spinning { animation: none; }
 }

@@ -40,8 +40,16 @@ const savedAlbums = computed(() => saved.items.albums.filter(item => matches(`${
 const savedArtists = computed(() => saved.items.artists.filter(item => matches(item.name)))
 const recentTracks = computed(() => filterTracks(library.recentTracks, recentQuery.value, recentSort.value, recentDescending.value))
 const spotlight = computed(() => discovery.daily?.playlist)
-const spotlightCovers = computed(() => [...new Set(discovery.daily?.tracks.map(track => track.cover).filter(Boolean))].slice(0, 3))
-const pageSize = 4
+const spotlightBackdrop = computed(() => discovery.daily?.tracks[0]?.cover)
+const spotlightCovers = computed(() => [...new Set(discovery.daily?.tracks.map(track => track.cover).filter(Boolean))].slice(0, 2))
+const dateFormat = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', timeZone: 'UTC' })
+const spotlightDate = computed(() => discovery.daily && dateFormat.format(discovery.daily.day * 86_400_000))
+const songPageSize = 4
+const narrowWindow = window.matchMedia('(max-width: 1100px)')
+const playlistPageSize = ref(narrowWindow.matches ? 4 : 5)
+function updatePlaylistPageSize(event: MediaQueryListEvent) {
+  playlistPageSize.value = event.matches ? 4 : 5
+}
 const recommendedSongPage = ref(0), recommendedPlaylistPage = ref(0)
 const recommendedTracks = computed(() => {
   const desktop = discovery.desktopSongs?.tracks ?? []
@@ -60,15 +68,15 @@ const songErrors = computed(() => [
   discovery.radioError && `猜你喜欢加载失败：${discovery.radioError}`,
 ].filter(Boolean))
 const songPreview = computed(() => {
-  const start = recommendedSongPage.value * pageSize
-  return recommendedTracks.value.slice(start, start + pageSize)
+  const start = recommendedSongPage.value * songPageSize
+  return recommendedTracks.value.slice(start, start + songPageSize)
 })
 const playlistPreview = computed(() => {
-  const start = recommendedPlaylistPage.value * pageSize
-  return discovery.recommendedPlaylists.slice(start, start + pageSize)
+  const start = recommendedPlaylistPage.value * playlistPageSize.value
+  return discovery.recommendedPlaylists.slice(start, start + playlistPageSize.value)
 })
 watch([() => discovery.desktopSongs, () => discovery.radio], () => { recommendedSongPage.value = 0 })
-watch(() => discovery.recommendedPlaylists, () => { recommendedPlaylistPage.value = 0 })
+watch([() => discovery.recommendedPlaylists, playlistPageSize], () => { recommendedPlaylistPage.value = 0 })
 const categories = computed<{ id: HomeCategory; name: string; count?: number }[]>(() => props.navigation === 'favorites' ? [
   { id: 'songs', name: '喜欢的歌曲', count: likedPlaylist.value?.count },
   { id: 'albums', name: '专辑', count: saved.items.albums.length },
@@ -129,8 +137,16 @@ function checkDailyDate() {
   if (props.navigation === 'recommend' && library.profile && discovery.daily && discovery.daily.day !== recommendationDay()) void discovery.loadDaily()
 }
 let dailyClock: ReturnType<typeof setInterval>
-onMounted(() => { dailyClock = setInterval(checkDailyDate, 60_000); document.addEventListener('visibilitychange', checkDailyDate) })
-onUnmounted(() => { clearInterval(dailyClock); document.removeEventListener('visibilitychange', checkDailyDate) })
+onMounted(() => {
+  dailyClock = setInterval(checkDailyDate, 60_000)
+  document.addEventListener('visibilitychange', checkDailyDate)
+  narrowWindow.addEventListener('change', updatePlaylistPageSize)
+})
+onUnmounted(() => {
+  clearInterval(dailyClock)
+  document.removeEventListener('visibilitychange', checkDailyDate)
+  narrowWindow.removeEventListener('change', updatePlaylistPageSize)
+})
 watch(() => props.navigation, () => { playlistFilter.value = 'all'; reverse.value = false; directoryQuery.value = '' })
 watch([() => props.navigation, category, () => library.profile?.uin, () => library.profile?.offline], loadContent, { immediate: true, flush: 'post' })
 function searchDirectory() {
@@ -154,19 +170,34 @@ watch(category, value => { directoryQuery.value = value === 'artists' ? catalog.
 
 <template>
   <section class="home-view" :class="{ 'recommendation-home': navigation === 'recommend' }">
-    <div class="page-heading home-heading"><div><h1>{{ searching ? '筛选我的收藏' : navigation === 'recommend' ? '推荐' : navigation === 'discover' ? '发现' : '我的收藏' }}</h1><p v-if="navigation === 'favorites'">{{ searching ? `仅显示匹配“${keyword}”的收藏` : `${likedPlaylist?.count ?? 0} 首歌曲 · ${saved.items.albums.length} 张专辑 · ${saved.items.artists.length} 位歌手` }}</p></div><div class="home-heading-actions"><button v-if="searching" class="text-button" @click="emit('clearFilter')"><X :size="14" />清除筛选</button><button v-if="navigation === 'favorites'" class="icon-button" aria-label="下载与离线" @click="emit('downloads')"><Download :size="19"/></button><button v-if="library.profile" class="icon-button" aria-label="刷新当前页面" @click="refreshPage"><RefreshCw :size="16"/></button></div></div>
+    <header class="page-heading home-heading">
+      <div>
+        <span v-if="navigation === 'recommend'" class="home-eyebrow">今日精选</span>
+        <h1>{{ searching ? '筛选我的收藏' : navigation === 'recommend' ? '推荐' : navigation === 'discover' ? '发现' : '我的收藏' }}</h1>
+        <p v-if="navigation === 'favorites'">{{ searching ? `仅显示匹配“${keyword}”的收藏` : `${likedPlaylist?.count ?? 0} 首歌曲 · ${saved.items.albums.length} 张专辑 · ${saved.items.artists.length} 位歌手` }}</p>
+      </div>
+      <div class="home-heading-actions">
+        <button v-if="searching" class="text-button" @click="emit('clearFilter')"><X :size="14"/>清除筛选</button>
+        <button v-if="navigation === 'favorites'" class="icon-button" aria-label="下载与离线" @click="emit('downloads')"><Download :size="19"/></button>
+        <button v-if="library.profile" :class="navigation === 'recommend' ? 'text-button' : 'icon-button'" aria-label="刷新当前页面" @click="refreshPage">
+          <RefreshCw :size="16"/><span v-if="navigation === 'recommend'">刷新</span>
+        </button>
+      </div>
+    </header>
     <p v-for="warning in library.warnings" :key="warning" class="inline-warning" role="status">{{ warning }}</p>
     <section v-if="!library.profile" class="welcome-card"><QrCode :size="38"/><div><h2>登录 QQ 音乐</h2><button class="button primary" :disabled="library.sessionLoading || library.loginWaiting" @click="library.connect"><LoaderCircle v-if="library.sessionLoading" class="spinning" :size="16"/><QrCode v-else :size="16"/>{{ library.sessionLoading ? '正在连接账户' : '扫码登录' }}</button></div></section>
 
     <template v-else-if="navigation === 'recommend'">
       <div class="listening-overview">
         <section class="recommend-feature" aria-labelledby="daily-heading" :aria-busy="discovery.dailyState === 'loading'">
+          <div v-if="spotlightBackdrop" class="feature-backdrop" :style="{ backgroundImage: `url(${JSON.stringify(spotlightBackdrop)})` }" aria-hidden="true"></div>
           <div class="recommend-feature-copy">
+            <span v-if="spotlightDate" class="feature-date">{{ spotlightDate }}</span>
             <h2 id="daily-heading">每日 30 首</h2>
             <template v-if="spotlight && discovery.daily">
-              <p v-if="spotlight.count !== 30">{{ spotlight.count }} 首歌曲</p>
+              <p>{{ spotlight.count }} 首按你的口味挑选的歌。</p>
               <div class="feature-actions">
-                <button class="feature-play" :disabled="busy" aria-label="播放每日30首" @click="emit('play', discovery.daily.tracks[0], discovery.daily.tracks)">
+                <button class="feature-play" :disabled="busy || !discovery.daily.tracks.length" aria-label="播放每日30首" @click="emit('play', discovery.daily.tracks[0], discovery.daily.tracks)">
                   <LoaderCircle v-if="busy" class="spinning" :size="15"/><Play v-else :size="15" fill="currentColor"/>播放全部
                 </button>
                 <button class="feature-open" aria-label="查看每日30首" @click="emit('playlist', spotlight)">查看歌单<ArrowUpRight :size="15"/></button>
@@ -178,7 +209,7 @@ watch(category, value => { directoryQuery.value = value === 'artists' ? catalog.
               <button class="feature-open" @click="discovery.loadDaily(true)">重试</button>
             </template>
           </div>
-          <div v-if="spotlight" class="feature-covers" aria-hidden="true">
+          <div v-if="spotlightCovers.length" class="feature-covers" aria-hidden="true">
             <CoverArt v-for="cover in spotlightCovers" :key="cover" :src="cover"/>
           </div>
         </section>
@@ -190,9 +221,9 @@ watch(category, value => { directoryQuery.value = value === 'artists' ? catalog.
               <button class="icon-button" aria-label="刷新为你推荐" title="刷新推荐歌曲" :disabled="songLoading" @click="refreshRecommendedTracks">
                 <RefreshCw :size="14" :class="{ spinning: songLoading }"/>
               </button>
-              <div v-if="recommendedTracks.length > pageSize" class="recommendation-paging" role="group" aria-label="推荐歌曲翻页">
+              <div v-if="recommendedTracks.length > songPageSize" class="recommendation-paging" role="group" aria-label="推荐歌曲翻页">
                 <button class="icon-button" aria-label="上一组推荐歌曲" :disabled="songLoading || recommendedSongPage === 0" @click="recommendedSongPage--"><ChevronLeft :size="16"/></button>
-                <button class="icon-button" aria-label="下一组推荐歌曲" :disabled="songLoading || (recommendedSongPage + 1) * pageSize >= recommendedTracks.length" @click="recommendedSongPage++"><ChevronRight :size="16"/></button>
+                <button class="icon-button" aria-label="下一组推荐歌曲" :disabled="songLoading || (recommendedSongPage + 1) * songPageSize >= recommendedTracks.length" @click="recommendedSongPage++"><ChevronRight :size="16"/></button>
               </div>
             </div>
           </div>
@@ -206,16 +237,16 @@ watch(category, value => { directoryQuery.value = value === 'artists' ? catalog.
         </section>
       </div>
       <div v-if="!library.profile.offline" class="recommendation-grid">
-        <section class="home-section recommended-playlists" aria-labelledby="recommended-playlists-heading">
+        <section class="home-section recommended-playlists" :style="{ '--playlist-columns': playlistPageSize }" aria-labelledby="recommended-playlists-heading">
           <div class="section-heading">
             <h2 id="recommended-playlists-heading">你的歌单补给站</h2>
             <div class="recommendation-controls">
               <button class="text-button" aria-label="刷新推荐歌单" :disabled="discovery.recommendedPlaylistState === 'loading'" @click="discovery.loadRecommendedPlaylists">
                 <RefreshCw :size="14" :class="{ spinning: discovery.recommendedPlaylistState === 'loading' }"/>刷新
               </button>
-              <div v-if="discovery.recommendedPlaylists.length > pageSize" class="recommendation-paging" role="group" aria-label="推荐歌单翻页">
+              <div v-if="discovery.recommendedPlaylists.length > playlistPageSize" class="recommendation-paging" role="group" aria-label="推荐歌单翻页">
                 <button class="icon-button" aria-label="上一组推荐歌单" :disabled="recommendedPlaylistPage === 0" @click="recommendedPlaylistPage--"><ChevronLeft :size="16"/></button>
-                <button class="icon-button" aria-label="下一组推荐歌单" :disabled="(recommendedPlaylistPage + 1) * pageSize >= discovery.recommendedPlaylists.length" @click="recommendedPlaylistPage++"><ChevronRight :size="16"/></button>
+                <button class="icon-button" aria-label="下一组推荐歌单" :disabled="(recommendedPlaylistPage + 1) * playlistPageSize >= discovery.recommendedPlaylists.length" @click="recommendedPlaylistPage++"><ChevronRight :size="16"/></button>
               </div>
             </div>
           </div>
@@ -229,17 +260,14 @@ watch(category, value => { directoryQuery.value = value === 'artists' ? catalog.
           <div class="chart-cards">
             <button v-for="{ playlist, preview } in discovery.charts" :key="playlist.id" class="chart-card"
               :aria-label="`查看排行榜 ${playlist.name}`" @click="emit('playlist', playlist)">
-              <span class="chart-card-heading">
-                <CoverArt :src="playlist.cover"/>
-                <strong>{{ playlist.name }}</strong>
-              </span>
+              <CoverArt :src="playlist.cover"/>
               <span class="chart-card-copy">
-                <span v-for="(song, index) in preview" :key="index" class="chart-preview">
+                <strong>{{ playlist.name }}</strong>
+                <span v-for="(song, index) in preview.slice(0, 3)" :key="index" class="chart-preview">
                   <span>{{ index + 1 }}</span>
                   <span :title="song.artist ? `${song.title} · ${song.artist}` : song.title">{{ song.title }}<small v-if="song.artist"> · {{ song.artist }}</small></span>
                 </span>
               </span>
-              <ArrowUpRight :size="15" class="chart-arrow"/>
             </button>
           </div>
           <CatalogPager :state="discovery.chartState" :error="discovery.chartError"

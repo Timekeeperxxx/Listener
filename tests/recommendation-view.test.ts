@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, reactive, type App } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
+import type { Window as TestWindow } from 'happy-dom'
 import type { HomeCategory, HomeNavigation, Track } from '../src/types'
 const api = vi.hoisted(() => ({ dailyRecommendation: vi.fn(), recommendationRadio: vi.fn(), desktopSongRecommendation: vi.fn(), searchPlaylists: vi.fn(), recommendedPlaylists: vi.fn(), featuredCharts: vi.fn(), history: vi.fn(), mutatePlaylist: vi.fn() }))
 vi.mock('../src/lib/api', () => ({ api, native: false, errorMessage: (cause: Error) => cause.message }))
@@ -9,6 +10,7 @@ vi.mock('../src/stores/player', () => ({ usePlayerStore: () => player }))
 import HomeView from '../src/components/HomeView.vue'
 import { useLibraryStore } from '../src/stores/library'
 import { recommendationDay } from '../src/stores/discovery'
+declare const window: Window & Pick<TestWindow, 'happyDOM'>
 const player = reactive({ current: null as Track | null, playing: false, toggle: vi.fn() })
 const track = (mid: string): Track => ({ id: 1, mid, mediaMid: mid, title: mid, artist: 'Artist', album: 'Album', cover: '', duration: 180, vip: false })
 const dailyTracks = [track('daily-1'), track('daily-2')]
@@ -88,6 +90,35 @@ describe('personal recommendation view', () => {
     document.querySelector<HTMLButtonElement>('[aria-label="查看排行榜 热歌榜"]')!.click()
     expect(onPlaylist.mock.calls.map(([playlist]) => [playlist.id, playlist.kind])).toEqual([['234567', 'public'], ['chart:26', 'chart']])
     expect(document.querySelector('.recommended-charts')?.textContent).toContain('榜首歌曲')
+  })
+  it('pages every playlist across the five- and four-column desktop layouts', async () => {
+    const viewport = window.happyDOM
+    const originalWidth = window.innerWidth
+    const playlists = Array.from({ length: 9 }, (_, index) => ({
+      id: String(index + 1), name: `歌单 ${index + 1}`, cover: '', count: 30, kind: 'public',
+    }))
+    const names = () => [...document.querySelectorAll<HTMLButtonElement>('.recommended-playlists [aria-label^="查看歌单 "]')]
+      .map(button => button.getAttribute('aria-label')!.slice('查看歌单 '.length))
+    const nextPage = () => document.querySelector<HTMLButtonElement>('[aria-label="下一组推荐歌单"]')!
+    try {
+      viewport.setViewport({ width: 960 })
+      api.recommendedPlaylists.mockResolvedValueOnce(playlists)
+      document.querySelector<HTMLButtonElement>('[aria-label="刷新推荐歌单"]')!.click(); await flush()
+      expect(names()).toEqual(playlists.slice(0, 4).map(item => item.name))
+      nextPage().click(); await flush()
+      expect(names()).toEqual(playlists.slice(4, 8).map(item => item.name))
+      nextPage().click(); await flush()
+      expect(names()).toEqual([playlists[8].name])
+      expect(nextPage().disabled).toBe(true)
+
+      viewport.setViewport({ width: 1280 }); await flush()
+      expect(names()).toEqual(playlists.slice(0, 5).map(item => item.name))
+      nextPage().click(); await flush()
+      expect(names()).toEqual(playlists.slice(5).map(item => item.name))
+      expect(nextPage().disabled).toBe(true)
+    } finally {
+      viewport.setViewport({ width: originalWidth })
+    }
   })
   it('collects and removes a recommended playlist without opening its details', async () => {
     api.mutatePlaylist.mockResolvedValueOnce({ playlists: [{ id: '234567', name: 'QQ 推荐歌单', count: 30, cover: '', kind: 'collected' }], warnings: [] })

@@ -15,7 +15,7 @@ const unavailable = computed(() => library.profile?.offline ? '联网后可收�
 </script>
 
 <template>
-  <button v-if="collectible" class="playlist-favorite" :class="[iconOnly ? 'icon-button' : 'button secondary', { active: saved }]"
+  <button v-if="collectible" class="playlist-favorite" :class="[iconOnly ? 'artwork-save' : 'button secondary', { active: saved }]"
     :disabled="!!unavailable || library.mutationBusy" :aria-label="`${label} ${playlist.name}`" :aria-pressed="saved"
     :title="unavailable || label" @click="library.togglePlaylistFavorite(playlist)">
     <Heart :size="16" :fill="saved ? 'currentColor' : 'none'"/>

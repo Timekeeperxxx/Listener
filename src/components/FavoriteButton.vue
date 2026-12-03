@@ -30,6 +30,6 @@ function activate() {
     @click.stop="activate">
     <LoaderCircle v-if="busy || (syncing && track && library.profile && !library.profile.offline)" :size="18" class="spinning" />
     <RefreshCw v-else-if="library.likedState === 'error'" :size="18" />
-    <Heart v-else :size="19" :fill="known && liked ? 'currentColor' : 'none'" :stroke-width="1.8" />
+    <Heart v-else class="favorite-heart" :size="19" :fill="known && liked ? 'currentColor' : 'none'" :stroke-width="1.8" />
   </button>
 </template>

@@ -20,21 +20,16 @@ export function dominantCoverHue(pixels: Uint8ClampedArray): number | undefined 
 
 export async function sampleCoverHue(image: HTMLImageElement) {
   const url = new URL(image.currentSrc || image.src)
-  let source = image
-  if ((url.protocol === 'https:' || url.protocol === 'http:') && url.origin !== location.origin && !image.crossOrigin) {
-    // Ask permission to read the remote pixels without changing the displayed artwork.
-    source = new Image()
-    source.crossOrigin = 'anonymous'
-    source.decoding = 'async'
-    source.src = url.href
-  }
-  try { await source.decode() } catch { return undefined }
+  // A remote image loaded for display has opaque pixels. Let CSS tint with
+  // that image instead of downloading a second copy with different CORS rules.
+  if ((url.protocol === 'https:' || url.protocol === 'http:') && url.origin !== location.origin && image.crossOrigin == null) return undefined
+  try { await image.decode() } catch { return undefined }
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 16
   const ctx = canvas.getContext('2d')
   if (!ctx) return undefined
   try {
-    ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
     return dominantCoverHue(ctx.getImageData(0, 0, canvas.width, canvas.height).data)
   } catch (error) {
     // A cover can be displayed even when its origin forbids reading pixels.
