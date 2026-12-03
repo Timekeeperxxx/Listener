@@ -69,9 +69,15 @@
   border-radius: 8px;
   padding: 10px 15px;
 }
-.button.primary { background: var(--accent); color: var(--paper); }
-.app-shell[data-theme=dark] .button.primary { color: #111113; }
+.button.primary { background: var(--accent); color: #ffffff; }
+.button.primary:disabled {
+  background: #525256;
+  opacity: 1;
+}
 .button.primary:hover:not(:disabled) { background: var(--accent-deep); }
+.app-shell[data-theme=dark] .button.primary:enabled {
+  background-image: linear-gradient(#0003, #0003);
+}
 .app-shell .button.secondary { background: var(--paper); border: 1px solid var(--border); color: var(--secondary); }
 .app-shell .catalog-save.selected { color: var(--like); background: var(--surface-hover); }
 .favorite-button {
