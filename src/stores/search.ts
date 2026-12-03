@@ -40,6 +40,7 @@ export const useSearchStore = defineStore('search', () => {
   function enter(query: string) {
     if (keyword.value !== query || state.value === 'idle') return search(query)
   }
-  function reset() { accountGeneration++; request++; historyRequest++; results.value = empty(); history.value = []; keyword.value = ''; kind.value = 'songs'; error.value = ''; historyError.value = ''; state.value = 'idle' }
-  return { keyword, kind, state, error, results, history, historyError, loadHistory, clearHistory, search, enter, reset }
+  function resetHistory() { accountGeneration++; historyRequest++; history.value = []; historyError.value = '' }
+  function reset() { resetHistory(); request++; results.value = empty(); keyword.value = ''; kind.value = 'songs'; error.value = ''; state.value = 'idle' }
+  return { keyword, kind, state, error, results, history, historyError, loadHistory, clearHistory, resetHistory, search, enter, reset }
 })

@@ -96,6 +96,7 @@ export const useLibraryStore = defineStore('library', () => {
   let navigation = 0
   let accountGeneration = 0
   let libraryRequest = 0
+  let sessionRequest = 0
   let recentRequest = 0
   let loginAttempt = 0
   let loginTimer: ReturnType<typeof setTimeout> | undefined
@@ -123,12 +124,18 @@ export const useLibraryStore = defineStore('library', () => {
 
   async function initialize() {
     if (!native) return
+    const request = ++sessionRequest
+    const generation = accountGeneration
     try {
-      profile.value = await api.session()
-      if (profile.value?.offline) showDownloads()
-      else if (profile.value) await refresh()
-    } catch (cause) { loginError.value = errorMessage(cause) }
-    finally { sessionLoading.value = false }
+      const account = await api.session()
+      if (request !== sessionRequest || generation !== accountGeneration) return
+      if (account?.uin !== profile.value?.uin) clearAccount()
+      profile.value = account
+      if (account?.offline) showDownloads()
+      else if (account) await refresh()
+    } catch (cause) {
+      if (request === sessionRequest && generation === accountGeneration) loginError.value = errorMessage(cause)
+    } finally { if (request === sessionRequest) sessionLoading.value = false }
   }
 
   async function refresh() {
@@ -169,6 +176,7 @@ export const useLibraryStore = defineStore('library', () => {
     hasMore.value = false
     loadingMore.value = false
     libraryState.value = 'idle'
+    libraryError.value = ''
     state.value = 'idle'
     error.value = ''
     warnings.value = []
